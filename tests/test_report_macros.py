@@ -41,7 +41,7 @@ def tree(tmp_path, n_seeds_override=None):
 def test_macros_emit_res_and_pair_entries(tmp_path):
     out = report_macros.build(tree(tmp_path), None)
     assert r"\expandafter\def\csname res:G-sage:cardiometabolic:auroc_mean\endcsname{0.612}" in out
-    assert r"\csname res:G-sage:cardiometabolic:n\endcsname{1752}" in out
+    assert r"\csname res:G-sage:cardiometabolic:n\endcsname{1,752}" in out
     assert r"\csname pair:G-sage:B-hgb_all:cardiometabolic:d_auroc\endcsname{\mbox{+0.080}}" in out
     assert r"\newcommand{\res}[3]" in out and r"\newcommand{\pair}[4]" in out
 
@@ -58,7 +58,7 @@ def test_macros_escape_latex_specials():
 
 def test_macros_scalars_from_tables(tmp_path):
     out = report_macros.build(tree(tmp_path), {"nRows": 20517, "nDevPatients": 2017})
-    for line in [r"\newcommand{\nEdgesU}{9115}", r"\newcommand{\nEdgesD}{1404}", r"\newcommand{\nEdgesBH}{28862}", r"\newcommand{\nIsolatesD}{213}",
+    for line in [r"\newcommand{\nEdgesU}{9,115}", r"\newcommand{\nEdgesD}{1,404}", r"\newcommand{\nEdgesBH}{28862}", r"\newcommand{\nIsolatesD}{213}",
                  r"\newcommand{\motifZ}{5.50}", r"\newcommand{\motifZu}{0.97}", r"\newcommand{\motifPu}{0.40}",
                  r"\newcommand{\nEdgesPre}{5263}", r"\newcommand{\preJaccard}{0.54}", r"\newcommand{\nDevPre}{2304}",
                  r"\newcommand{\nGnnRuns}{2}", r"\newcommand{\nRows}{20517}", r"\newcommand{\nDevPatients}{2017}"]:
@@ -126,7 +126,7 @@ def test_macros_confusion_counts_from_first_seed(tmp_path):
                                                    "tp": [40, 42], "fp": [700, 650], "fn": [51, 49], "tn": [961, 1011], "threshold": [0.1, 0.09],
                                                    "precision": [0.05, 0.06], "recall": [0.44, 0.46], "f1": [0.09, 0.1]}))
     out = report_macros.build(a, None)
-    assert r"\csname res:G-sage:cancer_hematologic:tp\endcsname{42}" in out and r"\csname res:G-sage:cancer_hematologic:tn\endcsname{1011}" in out
+    assert r"\csname res:G-sage:cancer_hematologic:tp\endcsname{42}" in out and r"\csname res:G-sage:cancer_hematologic:tn\endcsname{1,011}" in out
     assert r"\csname res:G-sage:cancer_hematologic:recall0\endcsname{0.460}" in out
 
 
