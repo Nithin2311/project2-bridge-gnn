@@ -141,11 +141,15 @@ New step `scripts/02b_proximity.py` (library code in `src/bridgegnn/proximity.py
 `outputs/features/proximity_{target}.parquet`, contract `proximity` with columns `person_id`, `index_date`, `target`,
 and four `prox_` columns:
 
-- `prox_ppr_u`: personalised PageRank on weighted Layer U (damping 0.85, i.e. restart 0.15), personalisation uniform
-  over the row's seed codes, summed over the target's core members. PageRank is linear in the personalisation vector,
-  so the step computes one PageRank vector per node once (496 runs) and averages the seed rows' vectors.
-- `prox_ppr_d`: the same on Layer D (directed precedence edges, A before B), so the mass is "how often the patient's
-  codes precede the core". Dangling nodes fall back to the personalisation vector (networkx default).
+- `prox_ppr_u`: personalised PageRank on weighted Layer U (damping 0.85, i.e. restart 0.15). The step computes one
+  PageRank vector per node once (496 runs, personalisation on that node alone); a row's score is the mean over its seed
+  codes of that code's mass on the target's core members. On Layer U this equals personalising uniformly on the seed
+  set (PageRank is linear in the personalisation vector when no mass is lost). Corrected after the final review: the
+  original text claimed the equality in general; it fails on Layer D (next item).
+- `prox_ppr_d`: the same mean-of-single-seed definition on Layer D (directed precedence edges, A before B), so the mass
+  is "how often the patient's codes precede the core". 379 of 496 nodes are dangling there and networkx returns each
+  run's dangling mass to its own personalisation vector, so this is NOT equal to a uniform-personalisation run; the
+  mean-of-single-seed quantity is what was computed, reported and pinned by a test.
 - `prox_adj_share`: share of seed codes with at least one Layer U edge to a core member.
 - `prox_min_dist`: minimum unweighted Layer U hop distance from any seed code to any core member, capped at 5 for
   unreachable; rows with no seed codes get the cap.

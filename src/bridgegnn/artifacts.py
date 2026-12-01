@@ -23,6 +23,7 @@ PATTERNS: list[tuple[str, str]] = [
     ("features/node_index.csv", ""),
     ("features/node_x.npy", ""),
     ("features/feature_groups.json", ""),
+    ("features/proximity_summary.csv", ""),   # step 02b aggregate summary (post hoc family)
 ]
 FORBIDDEN_SUFFIXES = {".parquet", ".txt"}
 

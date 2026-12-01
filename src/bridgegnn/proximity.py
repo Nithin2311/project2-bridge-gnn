@@ -1,9 +1,12 @@
 """Proximity of a row's masked code set to the target core (step 02b; docs/REVISION-DESIGN.md 6.1).
 
 Four row-level features, all computed from the graph layers and the core definitions alone (no labels):
-personalised PageRank mass on the core from the row's codes on Layer U and on Layer D, the share of the row's codes
-adjacent to a core member on Layer U, and the minimum hop distance to the core on Layer U. PageRank is linear in the
-personalisation vector, so one vector per node is computed once and rows average their seed codes' vectors.
+personalised PageRank mass on the core on Layer U and on Layer D, the share of the row's codes adjacent to a core
+member on Layer U, and the minimum hop distance to the core on Layer U. One PageRank vector per node is computed once
+(personalisation on that node alone) and a row's PageRank score is the MEAN over its seed codes of that code's mass on
+the core. On Layer U this equals personalising uniformly on the seed set (PageRank is linear in the personalisation
+vector when no mass is lost); on Layer D, where most nodes are dangling and networkx returns dangling mass to each
+run's own personalisation vector, the two differ, and the mean-of-single-seed definition is the one used.
 """
 from __future__ import annotations
 
@@ -39,7 +42,7 @@ def ppr_matrix(g: nx.Graph | nx.DiGraph, order: list[str], damping: float, weigh
 
 
 def core_mass(P: np.ndarray, seeds: list[int], core: list[int]) -> float:
-    """Mean over seed rows of the PageRank mass on the core columns; 0.0 without seeds."""
+    """Mean over seed rows of that seed's single-seed PageRank mass on the core columns; 0.0 without seeds."""
     if not seeds or not core:
         return 0.0
     return float(P[np.ix_(seeds, core)].sum(axis=1).mean())
@@ -108,3 +111,15 @@ def attach(tables: dict[str, pl.DataFrame], prox: pl.DataFrame) -> dict[str, pl.
             raise contract.ContractError(f"{missing} rows of the {split} table have no proximity record")
         out[split] = joined
     return out
+
+
+SUMMARY_COLS = ["target", "n_rows", "n_core_members", "share_no_seed", "mean_prox_ppr_u", "mean_prox_ppr_d", "mean_prox_adj_share", "mean_prox_min_dist"]
+
+
+def summary(df: pl.DataFrame, target: str, n_core: int) -> pl.DataFrame:
+    """One aggregate row per target for the artifact tree (no patient-level values)."""
+    row = {"target": target, "n_rows": df.height, "n_core_members": int(n_core),
+           "share_no_seed": float((df["prox_ppr_u"] == 0).mean()) if df.height else float("nan")}
+    for c in PROX_COLS:
+        row[f"mean_{c}"] = float(df[c].mean()) if df.height else float("nan")
+    return pl.DataFrame([row]).select(SUMMARY_COLS)

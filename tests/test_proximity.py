@@ -111,3 +111,28 @@ def test_attach_joins_and_raises_on_missing_row():
     out = proximity.attach(tables, full)
     assert out["train"].columns[-4:] == proximity.PROX_COLS and out["train"].height == 2
     assert out["train"].sort("person_id")["prox_ppr_u"].to_list() == [0.1, 0.1]
+
+
+def test_directed_ppr_with_dangling_nodes_is_mean_of_single_seed_masses_not_uniform_personalisation():
+    """On a digraph with dangling nodes networkx returns each run's dangling mass to its own personalisation vector, so the
+    mean of single-seed vectors is NOT the uniform-personalisation run. The feature is defined as that mean (docstring)."""
+    g = nx.DiGraph([("a", "b"), ("b", "c"), ("c", "d")])
+    nx.set_edge_attributes(g, 1.0, "weight")
+    order = ["a", "b", "c", "d"]
+    P = proximity.ppr_matrix(g, order, damping=0.85)
+    assert np.allclose(P.sum(axis=1), 1.0, atol=1e-6)
+    mean_of_single = np.mean([P[0, 3], P[2, 3]])
+    assert proximity.core_mass(P, [0, 2], [3]) == pytest.approx(mean_of_single)
+    uniform = nx.pagerank(g, alpha=0.85, personalization={"a": 0.5, "c": 0.5}, weight="weight")["d"]
+    assert abs(uniform - mean_of_single) > 1e-4      # the two definitions differ here; the code uses the mean
+
+
+def test_summary_table_aggregates_only():
+    df = pl.DataFrame({"person_id": pl.Series([1, 2, 3], dtype=pl.Int64), "index_date": [date(2018, 1, 1)] * 3, "target": ["t"] * 3,
+                       "prox_ppr_u": [0.0, 0.2, 0.4], "prox_ppr_d": [0.0, 0.1, 0.1], "prox_adj_share": [0.0, 1.0, 0.5], "prox_min_dist": [5.0, 1.0, 2.0]})
+    s = proximity.summary(df, "t", n_core=7)
+    assert s.columns == ["target", "n_rows", "n_core_members", "share_no_seed", "mean_prox_ppr_u", "mean_prox_ppr_d", "mean_prox_adj_share", "mean_prox_min_dist"]
+    r = s.row(0, named=True)
+    assert r["n_rows"] == 3 and r["n_core_members"] == 7 and r["share_no_seed"] == pytest.approx(1 / 3)
+    assert r["mean_prox_ppr_u"] == pytest.approx(0.2) and r["mean_prox_min_dist"] == pytest.approx(8 / 3)
+    assert "person_id" not in s.columns

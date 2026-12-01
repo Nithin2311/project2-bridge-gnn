@@ -35,6 +35,7 @@ def main() -> None:
         raise ValueError("outputs/layers/graph_directed.graphml is not directed")
     target_defs = pl.read_csv(p1 / "target_definitions.csv")
     (out / "features").mkdir(parents=True, exist_ok=True)
+    summaries = []
     for t in targets:
         core = proximity.core_members(target_defs, t)
         if not core:
@@ -42,10 +43,13 @@ def main() -> None:
         rows_t = rows.filter(pl.col("target") == t)
         df = proximity.row_features(rows_t, rc, t, g_u, g_d, core, cfg)
         path = contract.write(df, out / "features" / f"proximity_{t}.parquet", "proximity")
-        zero = float((df["prox_ppr_u"] == 0).mean())
-        means = {c: round(float(df[c].mean()), 4) for c in proximity.PROX_COLS}
-        print(f"{t}: {df.height:,} rows, {len(core)} core members, share with no seed code {zero:.3f}, means {means} -> {path.name}", flush=True)
-    print(f"done in {time.time() - t0:.0f}s")
+        summaries.append(proximity.summary(df, t, len(core)))
+        r = summaries[-1].row(0, named=True)
+        print(f"{t}: {r['n_rows']:,} rows, {r['n_core_members']} core members, share with no seed code {r['share_no_seed']:.3f}, "
+              f"means ppr_u {r['mean_prox_ppr_u']:.4f} ppr_d {r['mean_prox_ppr_d']:.4f} adj {r['mean_prox_adj_share']:.3f} dist {r['mean_prox_min_dist']:.3f} -> {path.name}", flush=True)
+    sp = out / "features" / "proximity_summary.csv"
+    pl.concat(summaries).write_csv(sp)   # aggregate only; collected into outputs/artifacts/ (artifacts.PATTERNS)
+    print(f"wrote {sp}; done in {time.time() - t0:.0f}s")
 
 
 if __name__ == "__main__":
