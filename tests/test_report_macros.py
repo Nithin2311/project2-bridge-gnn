@@ -184,3 +184,16 @@ def test_pairs_macro_from_paired_strata(tmp_path):
     assert r"\csname pairs:G-sage:B-cov_lr:cardiometabolic:sparse_history:lt10:d_auroc\endcsname{\mbox{+0.012}}" in out
     assert r"\csname pairs:G-sage:B-cov_lr:cardiometabolic:sparse_history:lt10:n\endcsname{435}" in out
     assert r"\csname pairs:G-sage:B-cov_lr:cardiometabolic:sparse_history:lt10:pos\endcsname{42}" in out
+
+
+def test_median_test_age_scalar_per_core(tmp_path):
+    import re
+
+    a = tree(tmp_path)
+    write(a, "cohort/cohort.csv", pl.DataFrame({
+        "target": ["cardiometabolic", "cancer_hematologic"], "n_rows_test": [594, 1752], "n_rows_dev": [1087, 3691],
+        "n_patients_test": [172, 407], "n_patients_dev": [318, 892], "n_pos_test": [56, 91], "n_pos_dev": [107, 224],
+        "test_female_share": [0.727, 0.593], "test_age65_share": [0.064, 0.392], "test_age_median": [47.57, 61.33]}))
+    out = report_macros.build(a, None)
+    assert re.search(r"testAgeMedianCM\}\{48\}", out) and re.search(r"testAgeMedianHeme\}\{61\}", out)
+    assert re.search(r"testFemalePctCM\}\{73\}", out)

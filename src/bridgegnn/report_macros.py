@@ -212,6 +212,8 @@ def build(artifacts: Path, rows_summary: dict | None, post_hoc_runs: Iterable[st
             k = short.get(r["target"], r["target"])
             scalars[f"testFemalePct{k}"] = _fmt(100 * r["test_female_share"], "{:d}")
             scalars[f"testOldPct{k}"] = _fmt(100 * r["test_age65_share"], "{:d}")
+            if "test_age_median" in r and r["test_age_median"] is not None:
+                scalars[f"testAgeMedian{k}"] = _fmt(r["test_age_median"], "{:d}")
             scalars[f"nDevPatients{k}"] = _fmt(r["n_patients_dev"], "{:d}")
             scalars[f"nTestPatients{k}"] = _fmt(r["n_patients_test"], "{:d}")
     gnn_f = artifacts / "results/gnn.csv"
