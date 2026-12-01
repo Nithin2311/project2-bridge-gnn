@@ -112,7 +112,8 @@ eval:                        # step 08
     - [B7-sage, B-cov_lr]              # ... and against the covariates-only control
     - [B7-gat, B-cov_lr]
     - [B7-gcn, B-cov_lr]
-  post_hoc_runs: [D1-empty-gat, D1-empty-gcn, B-cov_prox_lr, B-bridge_prox_lr, B7-sage, B7-gat, B7-gcn]
+    - [B6c, G-sage]                    # 1-hop context expansion (frozen run) paired post hoc after the third review panel asked for it
+  post_hoc_runs: [D1-empty-gat, D1-empty-gcn, B-cov_prox_lr, B-bridge_prox_lr, B7-sage, B7-gat, B7-gcn, B6c]
   strata:                    # step 08s (docs/REVISION-DESIGN.md 6.3): within-stratum seed-mean paired deltas, post hoc
     sparse_max_codes: 9      # sparse history = at most 9 unmasked graph codes in the window (the <3 and 3-9 bins merged)
     rare_prevalence: 0.02    # rare code = development prevalence below 2% in outputs/artifacts/nodes.csv (172 of 496 nodes)
