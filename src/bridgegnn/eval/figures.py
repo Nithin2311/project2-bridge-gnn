@@ -18,7 +18,10 @@ from . import metrics
 
 LABELS = {"G-gcn": "GCN", "G-sage": "GraphSAGE", "G-gat": "GAT", "B2": "Bipartite (hetero)", "B-prevalence": "Prevalence",
           "B-lr": "Code-bag LR", "B-hgb": "Graph-code boosting", "B-hgb_all": "All-code boosting", "B-mlp": "MLP",
-          "B-mlp_pool": "Pooled MLP", "B-bridge_lr": "Bridge LR", "B-cov_lr": "Covariates-only LR"}
+          "B-mlp_pool": "Pooled MLP", "B-bridge_lr": "Bridge LR", "B-cov_lr": "Covariates-only LR",
+          "B-cov_prox_lr": "Covariates + proximity LR", "B-bridge_prox_lr": "Bridge + proximity LR",
+          "D1-empty-gat": "No edges (GAT)", "D1-empty-gcn": "No edges (GCN)", "B7-sage": "Anchored GraphSAGE",
+          "B7-gat": "Anchored GAT", "B7-gcn": "Anchored GCN"}
 # curated set for the report: the test-best GNN, the ablation backbone, the two strongest flat comparators, the reference
 REPORT_RUNS = ["G-gat", "G-sage", "B-bridge_lr", "B-cov_lr", "B-hgb_all", "B-prevalence"]
 STYLE = {"G-gat": ("#b2182b", "-"), "G-sage": ("#ef8a62", "-"), "G-gcn": ("#d6604d", "-."), "B-cov_lr": ("#2166ac", "--"),

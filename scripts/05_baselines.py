@@ -12,7 +12,7 @@ from pathlib import Path
 import polars as pl
 import yaml
 
-from bridgegnn import config, contract, tabular
+from bridgegnn import config, contract, proximity, tabular
 
 LOGGER = logging.getLogger(__name__)
 
@@ -48,6 +48,10 @@ def run(args, cfg: dict, out: Path) -> None:
     tables = {split: contract.read(features / f"tabular_{args.target}_{split}.parquet", "tabular")
               for split in (*cfg["split"]["dev"], *cfg["split"]["test"])}
     groups = json.loads((features / "feature_groups.json").read_text(encoding="utf-8"))
+    if "PROX" in tabular.GROUPS[args.model]:   # step 02b table joined on the row keys; every row must be present
+        prox = contract.read(features / f"proximity_{args.target}.parquet", "proximity")
+        tables = proximity.attach(tables, prox)
+        groups = {**groups, "PROX": proximity.PROX_COLS}
     experiments = yaml.safe_load((config.REPO_ROOT / "config" / "experiments.yaml").read_text(encoding="utf-8"))
     family = next((e["family"] for e in experiments["experiments"] if e["id"] == args.run_id), "baseline")
     logs = out / "logs"

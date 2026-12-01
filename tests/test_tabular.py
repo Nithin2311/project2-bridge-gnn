@@ -113,3 +113,30 @@ def test_cov_lr_uses_demographics_and_utilisation_only():
     assert tabular.grid("cov_lr") == tabular.grid("bridge_lr")
     assert tabular.seed_invariant("cov_lr", 1000)
     assert "cov_lr" in tabular.MODELS
+
+
+def test_prox_models_select_prox_columns():
+    cols = ["c_X99", "demo_age", "util_n_rows", "bridge_n_flag", "prox_ppr_u", "prox_min_dist"]
+    assert tabular.feature_columns("cov_prox_lr", cols) == ["demo_age", "util_n_rows", "prox_ppr_u", "prox_min_dist"]
+    assert tabular.feature_columns("bridge_prox_lr", cols) == ["demo_age", "util_n_rows", "bridge_n_flag", "prox_ppr_u", "prox_min_dist"]
+    assert "cov_prox_lr" in tabular.LRS and tabular.grid("cov_prox_lr") == tabular.grid("cov_lr")
+
+
+def test_run_accepts_prox_manifest(cfg):
+    from datetime import date
+
+    tables = {}
+    for split, start in [("train", 0), ("val", 20), ("test", 40)]:
+        ids = list(range(start, start + 20))
+        tables[split] = pl.DataFrame({
+            "person_id": pl.Series(ids, dtype=pl.Int64), "index_date": [date(2020, 1, 1)] * 20,
+            "target": ["mental_health"] * 20, "split": [split] * 20, "positive": [i % 7 == 0 for i in ids],
+            "demo_age": [float(i) for i in ids], "util_n_rows": [float(i % 5) for i in ids],
+            "prox_ppr_u": [0.01 * (i % 3) for i in ids], "prox_ppr_d": [0.0] * 20,
+            "prox_adj_share": [0.5] * 20, "prox_min_dist": [float(1 + i % 4) for i in ids],
+        })
+    groups = {"DEMO": ["demo_age"], "UTIL": ["util_n_rows"], "PROX": ["prox_ppr_u", "prox_ppr_d", "prox_adj_share", "prox_min_dist"],
+              "ROW_BRIDGE": [], "all_by_target": {"mental_health": []}}
+    preds, result = tabular.run("cov_prox_lr", "mental_health", tables, cfg, seed=0, feature_groups=groups)
+    contract.validate(preds, "predictions")
+    assert result["features"] == "DEMO,UTIL,PROX" and result["n_test_rows"] == 20

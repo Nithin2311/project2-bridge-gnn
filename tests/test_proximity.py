@@ -98,3 +98,16 @@ def test_core_codes_are_never_seeds():
 
 def test_contract_prefix_accepts_prox():
     assert "prox_" in contract.FEATURE_PREFIXES
+
+
+def test_attach_joins_and_raises_on_missing_row():
+    tables = {"train": pl.DataFrame({"person_id": pl.Series([1, 2], dtype=pl.Int64), "index_date": [date(2018, 1, 1)] * 2,
+                                     "target": ["mental_health"] * 2, "split": ["train"] * 2, "positive": [False, True]})}
+    prox = pl.DataFrame({"person_id": pl.Series([1], dtype=pl.Int64), "index_date": [date(2018, 1, 1)], "target": ["mental_health"],
+                         "prox_ppr_u": [0.1], "prox_ppr_d": [0.0], "prox_adj_share": [1.0], "prox_min_dist": [1.0]})
+    with pytest.raises(contract.ContractError, match="train"):
+        proximity.attach(tables, prox)
+    full = pl.concat([prox, prox.with_columns(pl.lit(2, dtype=pl.Int64).alias("person_id"))])
+    out = proximity.attach(tables, full)
+    assert out["train"].columns[-4:] == proximity.PROX_COLS and out["train"].height == 2
+    assert out["train"].sort("person_id")["prox_ppr_u"].to_list() == [0.1, 0.1]

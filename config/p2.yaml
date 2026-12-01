@@ -98,7 +98,12 @@ eval:                        # step 08
     # post hoc family (docs/REVISION-DESIGN.md section 5): second touch of the test set, reported interval-only
     - [D1-empty-gat, G-gat]    # edgeless control for GAT
     - [D1-empty-gcn, G-gcn]    # edgeless control for GCN
-  post_hoc_runs: [D1-empty-gat, D1-empty-gcn]   # pairings touching these runs stay out of the Benjamini-Hochberg family and print q = n/a
+    - [B-cov_prox_lr, B-cov_lr]        # what network proximity adds to age, sex and utilisation (the direct test)
+    - [B-bridge_prox_lr, B-bridge_lr]  # and to the bridge summaries
+    - [G-gcn, B-cov_prox_lr]           # the GNNs against the proximity-augmented flat model
+    - [G-sage, B-cov_prox_lr]
+    - [G-gat, B-cov_prox_lr]
+  post_hoc_runs: [D1-empty-gat, D1-empty-gcn, B-cov_prox_lr, B-bridge_prox_lr]   # pairings touching these runs stay out of the Benjamini-Hochberg family and print q = n/a
 
 rebuild:                     # step 09: time-respecting graph (design 5a, experiment B5) and the temporal backtest
   cutoff: "2020-01-01"       # development records before this date rebuild the graph, cores, bridges, node features

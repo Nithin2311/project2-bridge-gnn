@@ -31,13 +31,16 @@ GROUPS = {
     "mlp_pool": ("CODE", "DEMO", "UTIL", "TEMP", "BRIDGE", "POOL"),
     "bridge_lr": ("BRIDGE", "DEMO", "UTIL"),
     "cov_lr": ("DEMO", "UTIL"),   # covariates-only control: what bridge_lr adds beyond age, sex and utilisation
+    # post hoc family (docs/REVISION-DESIGN.md 6.1): network proximity to the target core added to the flat models
+    "cov_prox_lr": ("DEMO", "UTIL", "PROX"),
+    "bridge_prox_lr": ("BRIDGE", "DEMO", "UTIL", "PROX"),
 }
 MODELS = list(GROUPS)
-LRS = {"lr", "bridge_lr", "cov_lr"}
+LRS = {"lr", "bridge_lr", "cov_lr", "cov_prox_lr", "bridge_prox_lr"}
 MLPS = {"mlp", "mlp_pool"}
 BOOSTERS = {"hgb", "hgb_all"}
 PREFIX = {"CODE": "c_", "ALL": "all_", "DEMO": "demo_", "UTIL": "util_", "TEMP": "temp_",
-          "BRIDGE": "bridge_", "POOL": "pool_"}
+          "BRIDGE": "bridge_", "POOL": "pool_", "PROX": "prox_"}
 
 
 def seed_invariant(model: str, n_dev: int) -> bool:

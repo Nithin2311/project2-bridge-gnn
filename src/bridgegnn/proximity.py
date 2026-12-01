@@ -94,3 +94,17 @@ def row_features(rows_t: pl.DataFrame, row_codes: pl.DataFrame, target: str, g_u
         out["prox_min_dist"].append(float(min_distance(g_u, seeds, core_set, cap)))
     df = pl.DataFrame(out, schema=contract.SCHEMAS["proximity"])
     return contract.validate(df, "proximity")
+
+
+def attach(tables: dict[str, pl.DataFrame], prox: pl.DataFrame) -> dict[str, pl.DataFrame]:
+    """Left-join the proximity columns onto each split's tabular table on (person_id, index_date, target); any row
+    without a proximity record is a contract error (never a silent null feature)."""
+    contract.validate(prox, "proximity")
+    out = {}
+    for split, table in tables.items():
+        joined = table.join(prox.select(*KEYS, "target", *PROX_COLS), on=[*KEYS, "target"], how="left")
+        missing = int(joined[PROX_COLS[0]].null_count())
+        if missing:
+            raise contract.ContractError(f"{missing} rows of the {split} table have no proximity record")
+        out[split] = joined
+    return out

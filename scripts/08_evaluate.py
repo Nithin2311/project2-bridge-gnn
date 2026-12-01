@@ -64,7 +64,8 @@ with pl.Config(tbl_rows=60, tbl_width_chars=170, float_precision=3):
 main_runs = [r for r in agg["run_id"].unique().to_list() if r.startswith(("G-", "B-", "B2"))]
 LABELS = {"G-gcn": "GCN", "G-sage": "GraphSAGE", "G-gat": "GAT", "B2": "Bipartite (hetero)", "B-prevalence": "Prevalence",
           "B-lr": "Logistic regression", "B-hgb": "Graph-code boosting", "B-hgb_all": "All-code boosting", "B-mlp": "MLP",
-          "B-mlp_pool": "Pooled MLP", "B-bridge_lr": "Bridge LR", "B-cov_lr": "Covariates-only LR"}
+          "B-mlp_pool": "Pooled MLP", "B-bridge_lr": "Bridge LR", "B-cov_lr": "Covariates-only LR",
+          "B-cov_prox_lr": "Covariates + proximity LR", "B-bridge_prox_lr": "Bridge + proximity LR"}
 for target in agg["target"].unique().to_list():
     fig, axes = plt.subplots(1, 2, figsize=(8, 3.4))
     for run_id in sorted(main_runs):

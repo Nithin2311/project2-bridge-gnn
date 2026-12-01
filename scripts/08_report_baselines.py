@@ -22,6 +22,9 @@ BASELINES = {
     "B-hgb_all": "All-code boosting", "B-mlp": "MLP", "B-mlp_pool": "Pooled MLP",
     "B-bridge_lr": "Bridge logistic regression", "B-cov_lr": "Covariates-only logistic regression",
 }
+POST_HOC = {"B-cov_prox_lr": "Covariates + proximity LR", "B-bridge_prox_lr": "Bridge + proximity LR",
+            "D1-empty-gat": "No edges (GAT)", "D1-empty-gcn": "No edges (GCN)",
+            "B7-sage": "Anchored GraphSAGE", "B7-gat": "Anchored GAT", "B7-gcn": "Anchored GCN"}   # names only; tables unchanged
 DETERMINISTIC = {"B-prevalence", "B-lr", "B-hgb", "B-hgb_all", "B-bridge_lr", "B-cov_lr"}
 GNNS = {"G-gcn": "GCN", "G-sage": "GraphSAGE", "G-gat": "GAT"}
 HETERO = {"B2": "Bipartite (hetero)"}   # extra-credit variant: listed with the GNNs when its five-seed rows exist
