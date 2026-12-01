@@ -28,7 +28,7 @@ def make_preds(run_id, model, seeds, n=120, seed=0):
 
 
 def make_rows(preds):
-    r = preds.select("person_id", "index_date", "target").unique()
+    r = preds.select("person_id", "index_date", "target").unique(maintain_order=True).sort("person_id", "index_date")
     rng = np.random.default_rng(3)
     return r.with_columns(pl.Series("sex", rng.choice(["female", "male"], size=r.height).tolist()),
                           pl.Series("age_at_index", rng.uniform(30, 90, size=r.height)),
