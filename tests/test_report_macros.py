@@ -58,10 +58,10 @@ def test_macros_escape_latex_specials():
 
 def test_macros_scalars_from_tables(tmp_path):
     out = report_macros.build(tree(tmp_path), {"nRows": 20517, "nDevPatients": 2017})
-    for line in [r"\newcommand{\nEdgesU}{9,115}", r"\newcommand{\nEdgesD}{1,404}", r"\newcommand{\nEdgesBH}{28862}", r"\newcommand{\nIsolatesD}{213}",
+    for line in [r"\newcommand{\nEdgesU}{9,115}", r"\newcommand{\nEdgesD}{1,404}", r"\newcommand{\nEdgesBH}{28,862}", r"\newcommand{\nIsolatesD}{213}",
                  r"\newcommand{\motifZ}{5.50}", r"\newcommand{\motifZu}{0.97}", r"\newcommand{\motifPu}{0.40}",
-                 r"\newcommand{\nEdgesPre}{5263}", r"\newcommand{\preJaccard}{0.54}", r"\newcommand{\nDevPre}{2304}",
-                 r"\newcommand{\nGnnRuns}{2}", r"\newcommand{\nRows}{20517}", r"\newcommand{\nDevPatients}{2017}"]:
+                 r"\newcommand{\nEdgesPre}{5,263}", r"\newcommand{\preJaccard}{0.54}", r"\newcommand{\nDevPre}{2,304}",
+                 r"\newcommand{\nGnnRuns}{2}", r"\newcommand{\nRows}{20,517}", r"\newcommand{\nDevPatients}{2,017}"]:
         assert line in out, line
 
 
