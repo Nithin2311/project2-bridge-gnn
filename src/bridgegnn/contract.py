@@ -34,6 +34,10 @@ SCHEMAS: dict[str, dict[str, pl.DataType]] = {
     "tabular": {
         "person_id": pl.Int64, "index_date": pl.Date, "target": pl.Utf8, "split": pl.Utf8, "positive": pl.Boolean,
     },
+    "proximity": {   # step 02b: per-row proximity of the masked code set to the target core (docs/REVISION-DESIGN.md 6.1)
+        "person_id": pl.Int64, "index_date": pl.Date, "target": pl.Utf8,
+        "prox_ppr_u": pl.Float64, "prox_ppr_d": pl.Float64, "prox_adj_share": pl.Float64, "prox_min_dist": pl.Float64,
+    },
     "predictions": {
         "run_id": pl.Utf8, "model": pl.Utf8, "target": pl.Utf8, "seed": pl.Int32,
         "person_id": pl.Int64, "index_date": pl.Date, "split": pl.Utf8, "y": pl.Boolean, "p": pl.Float64,
@@ -47,7 +51,7 @@ SCHEMAS: dict[str, dict[str, pl.DataType]] = {
 }
 
 EXTRA_COLUMNS_ALLOWED = {"tabular"}
-FEATURE_PREFIXES = ("c_", "all_", "demo_", "util_", "temp_", "bridge_", "pool_mean_", "pool_max_")
+FEATURE_PREFIXES = ("c_", "all_", "demo_", "util_", "temp_", "bridge_", "pool_mean_", "pool_max_", "prox_")
 
 
 class ContractError(ValueError):
