@@ -78,5 +78,8 @@ experiments:
   # ---- P: post hoc family (docs/REVISION-DESIGN.md section 5; second touch of the test set, reported as exploratory) ----
   - {id: B-cov_prox_lr, family: P, base: baseline, targets: primary, overrides: {model: cov_prox_lr}, note: "covariates + proximity to the target core (step 02b)"}
   - {id: B-bridge_prox_lr, family: P, base: baseline, targets: primary, overrides: {model: bridge_prox_lr}, note: "bridge summaries + covariates + proximity"}
+  - {id: B7-sage, family: P, base: gnn, targets: primary, overrides: {arch: sage, anchor: core}, note: "target core nodes as anchors in every patient graph, separate anchor readout"}
+  - {id: B7-gat,  family: P, base: gnn, targets: primary, overrides: {arch: gat,  anchor: core}}
+  - {id: B7-gcn,  family: P, base: gnn, targets: primary, overrides: {arch: gcn,  anchor: core}}
 
 # Priority if time runs short (design section 8): A1a, A1b, B1, D1-*, E1-*, C1-*, B3, A2*, A3, A4, B4*, B6*, E2*, E3*

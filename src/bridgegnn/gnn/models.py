@@ -1,4 +1,5 @@
-"""SubgraphGNN: GCN / GraphSAGE / GAT over a patient subgraph, mean+max readout, covariate head.
+"""SubgraphGNN: GCN / GraphSAGE / GAT over a patient subgraph, mean+max readout, covariate head; with `anchor_col` >= 0
+(step 06 --anchor core) the nodes flagged in that column of x are pooled separately and concatenated (B7).
 HeteroSubgraphGNN: the bipartite patient--code variant (experiment B2), readout from the patient node."""
 from __future__ import annotations
 
@@ -22,10 +23,10 @@ def to_pyg(examples: list[Example]) -> list[Data]:
 
 class SubgraphGNN(nn.Module):
     def __init__(self, arch: str, in_dim: int, cov_dim: int, hidden: int, depth: int, dropout: float, heads: int,
-                 agg: str, n_nodes: int, embedding_dim: int, use_embedding: bool):
+                 agg: str, n_nodes: int, embedding_dim: int, use_embedding: bool, anchor_col: int = -1):
         super().__init__()
         assert arch in {"gcn", "sage", "gat"}
-        self.arch, self.dropout, self.cov_dim = arch, dropout, cov_dim
+        self.arch, self.dropout, self.cov_dim, self.anchor_col = arch, dropout, cov_dim, int(anchor_col)
         self.embedding = nn.Embedding(n_nodes + 1, embedding_dim) if use_embedding else None   # index 0 = virtual
         d_in = in_dim + (embedding_dim if use_embedding else 0)
         self.convs = nn.ModuleList()
@@ -38,7 +39,8 @@ class SubgraphGNN(nn.Module):
             else:
                 assert hidden % heads == 0, "hidden must be divisible by heads"
                 self.convs.append(GATConv(d, hidden // heads, heads=heads, concat=True, dropout=dropout, add_self_loops=True))
-        self.head = nn.Sequential(nn.Linear(2 * hidden + cov_dim, hidden), nn.ReLU(), nn.Dropout(dropout), nn.Linear(hidden, 1))
+        blocks = 4 if self.anchor_col >= 0 else 2   # patient mean+max, plus anchor mean+max when anchors are pooled apart
+        self.head = nn.Sequential(nn.Linear(blocks * hidden + cov_dim, hidden), nn.ReLU(), nn.Dropout(dropout), nn.Linear(hidden, 1))
 
     def forward(self, x, edge_index, edge_weight, node_ids, batch, cov):
         h = x
@@ -50,7 +52,13 @@ class SubgraphGNN(nn.Module):
             else:
                 h = conv(h, edge_index)
             h = F.dropout(F.relu(h), p=self.dropout, training=self.training)
-        g = torch.cat([global_mean_pool(h, batch), global_max_pool(h, batch)], dim=1)
+        if self.anchor_col >= 0:
+            n_graphs = cov.shape[0]
+            m = x[:, self.anchor_col] > 0.5
+            g = torch.cat([global_mean_pool(h[~m], batch[~m], size=n_graphs), global_max_pool(h[~m], batch[~m], size=n_graphs),
+                           global_mean_pool(h[m], batch[m], size=n_graphs), global_max_pool(h[m], batch[m], size=n_graphs)], dim=1)
+        else:
+            g = torch.cat([global_mean_pool(h, batch), global_max_pool(h, batch)], dim=1)
         if self.cov_dim:
             g = torch.cat([g, cov.reshape(g.shape[0], -1)], dim=1)
         return self.head(g).squeeze(-1)
@@ -107,4 +115,7 @@ def build_model(**kwargs) -> nn.Module:
     """Model for `arch`: gcn / sage / gat -> SubgraphGNN; hetero -> HeteroSubgraphGNN (experiment B2)."""
     arch = kwargs["arch"]
     assert arch in {"gcn", "sage", "gat", "hetero"}, f"unknown arch {arch!r}"
-    return HeteroSubgraphGNN(**kwargs) if arch == "hetero" else SubgraphGNN(**kwargs)
+    if arch == "hetero":
+        kwargs = {k: v for k, v in kwargs.items() if k != "anchor_col"}   # the bipartite model has no anchor block
+        return HeteroSubgraphGNN(**kwargs)
+    return SubgraphGNN(**kwargs)

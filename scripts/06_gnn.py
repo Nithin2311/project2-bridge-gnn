@@ -38,6 +38,7 @@ def parse_args(argv=None):
     ap.add_argument("--features", default=",".join(ALL_FEATURES))
     ap.add_argument("--lookback", type=int, default=int(cfg["windows"]["primary_lookback"]), choices=[365, 1095, 0])
     ap.add_argument("--expand", type=int, default=0, choices=[0, 1])
+    ap.add_argument("--anchor", default="none", choices=["none", "core"], help="core: append the target core's nodes as anchors with a separate readout (post hoc B7)")
     ap.add_argument("--weighted", type=int, default=1, choices=[0, 1])
     ap.add_argument("--depth", type=int, default=int(g["depth"]))
     ap.add_argument("--agg", default=g["agg"], choices=["mean", "max"])
@@ -125,6 +126,8 @@ def main(argv=None):
         sys.exit("--layer-file replaces the layer; do not combine it with --layer or --null-graph")
     if args.arch == "hetero" and args.expand:
         sys.exit("--arch hetero does not support --expand 1: context codes would become patient neighbours")
+    if args.arch == "hetero" and args.anchor != "none":
+        sys.exit("--arch hetero does not support --anchor core: the bipartite model has no anchor block")
     directed = args.layer == "D"
     if args.layer_file:
         directed = nx.read_graphml(args.layer_file).is_directed()
@@ -138,19 +141,27 @@ def main(argv=None):
     drop = set()
     if args.drop_codes == "bridge":
         drop = nodefeat.bflag_codes(pl.read_csv(p1 / "p2" / "node_features.csv"), pl.read_csv(p1 / "bridges.csv"), args.target)
+    anchors: tuple[str, ...] = ()
+    if args.anchor == "core":
+        from bridgegnn import proximity
+
+        anchors = tuple(proximity.core_members(pl.read_csv(p1 / "target_definitions.csv"), args.target))
+        if not anchors:
+            sys.exit(f"no core members for {args.target}")
     opts = data.Options(layer=args.layer, features=features, lookback=args.lookback, expand=bool(args.expand),
-                        weighted=bool(args.weighted), drop_codes=drop, directed=directed, symmetrise=symmetrise)
-    fc = data.feature_columns(groups, features)
+                        weighted=bool(args.weighted), drop_codes=drop, directed=directed, symmetrise=symmetrise, anchors=anchors)
+    fc = data.feature_columns(groups, features, anchors=bool(anchors))
     cov_names = data.covariate_names(features)
     in_dim = fc["n_static"] + fc["n_temp"] + len(fc["flags"])
     model_kwargs = {"arch": args.arch, "in_dim": in_dim, "cov_dim": len(cov_names), "hidden": args.hidden, "depth": args.depth,
                         "dropout": float(cfg["gnn"]["dropout"]), "heads": args.heads, "agg": args.agg, "n_nodes": node_index.height,
-                        "embedding_dim": int(cfg["gnn"]["embedding_dim"]), "use_embedding": "CODE" in features}
+                        "embedding_dim": int(cfg["gnn"]["embedding_dim"]), "use_embedding": "CODE" in features,
+                        "anchor_col": in_dim - 1 if anchors else -1}   # the is_anchor flag is the last input column
     grid = [{"lr": float(lr), "weight_decay": float(wd)} for lr in cfg["gnn"]["lr_grid"] for wd in cfg["gnn"]["weight_decay_grid"]]
     flags = {k: v for k, v in vars(args).items() if k not in {"dry_run", "seeds"}}
     layer_label = f"file:{Path(args.layer_file).stem}" if args.layer_file else args.layer
     flags.update({"features": ",".join(features), "symmetrise": symmetrise, "weights_used": weights_used, "layer": layer_label,
-                  "node_features_dir": str(nf_dir), "drop_codes_n": len(drop), "quick": bool(args.quick)})
+                  "node_features_dir": str(nf_dir), "drop_codes_n": len(drop), "quick": bool(args.quick), "n_anchors": len(anchors)})
     resolved = {"flags": flags, "model_kwargs": model_kwargs, "grid": grid, "cov_names": cov_names, "seeds": args.seeds,
                 "family": family_for(args.run_id), "gnn_cfg": {k: v for k, v in cfg["gnn"].items() if k != "quick"}}
     if args.dry_run:

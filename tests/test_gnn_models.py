@@ -132,3 +132,46 @@ def test_hetero_batch_isolation_and_sensitivity():
     assert not torch.isclose(changed[0], together[0]) and torch.allclose(changed[1:], together[1:], atol=1e-6)
     x2 = batch.x.clone(); x2[0] += 1.0
     assert not torch.isclose(model(x2, batch.edge_index, batch.edge_weight, batch.node_ids, batch.batch, batch.cov)[0], together[0])
+
+
+@pytest.mark.parametrize("arch", ["gcn", "sage", "gat"])
+def test_anchor_pooling_shapes(arch):
+    exs = make_examples(f=6)
+    for e in exs:                      # the last node of every example is the anchor
+        e.x[:, -1] = 0
+        e.x[-1, -1] = 1
+    m = models.build_model(arch=arch, in_dim=6, cov_dim=3, hidden=16, depth=2, dropout=0.1, heads=4, agg="mean",
+                           n_nodes=20, embedding_dim=8, use_embedding=True, anchor_col=5)
+    assert m.head[0].in_features == 4 * 16 + 3
+    batch = next(iter(DataLoader(models.to_pyg(exs), batch_size=4)))
+    out = m(batch.x, batch.edge_index, batch.edge_weight, batch.node_ids, batch.batch, batch.cov)
+    assert out.shape == (4,) and torch.isfinite(out).all()
+
+
+def test_anchor_readout_separates_blocks():
+    """With anchor pooling on, changing only the anchor node's features must change the output (the anchor block is read)."""
+    torch.manual_seed(0)
+    exs = make_examples(n=4, f=6)
+    for e in exs:
+        e.x[:, -1] = 0
+        e.x[-1, -1] = 1
+    m = models.build_model(arch="sage", in_dim=6, cov_dim=3, hidden=16, depth=1, dropout=0.0, heads=4, agg="mean",
+                           n_nodes=20, embedding_dim=8, use_embedding=False, anchor_col=5)
+    m.eval()
+    batch = next(iter(DataLoader(models.to_pyg(exs), batch_size=4)))
+    before = m(batch.x, batch.edge_index, batch.edge_weight, batch.node_ids, batch.batch, batch.cov)
+    x2 = batch.x.clone()
+    x2[batch.x[:, 5] > 0.5, 0] += 5.0
+    after = m(x2, batch.edge_index, batch.edge_weight, batch.node_ids, batch.batch, batch.cov)
+    assert not torch.allclose(before, after)
+
+
+def test_default_model_has_no_anchor_block():
+    m = models.build_model(arch="sage", in_dim=5, cov_dim=3, hidden=16, depth=2, dropout=0.1, heads=4, agg="mean",
+                           n_nodes=20, embedding_dim=8, use_embedding=True)
+    assert m.head[0].in_features == 2 * 16 + 3
+
+
+def test_build_model_hetero_ignores_anchor_col():
+    models.build_model(arch="hetero", in_dim=6, cov_dim=3, hidden=16, depth=2, dropout=0.1, heads=4, agg="mean",
+                       n_nodes=20, embedding_dim=8, use_embedding=True, anchor_col=-1)

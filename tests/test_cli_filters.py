@@ -27,3 +27,40 @@ def test_backtest_windows_leave_no_early_test_row():
 
 def test_no_filters_is_identity():
     assert data.filter_rows(_rows(), None, None, None).height == 6
+
+
+def _dry_run(argv):
+    """scripts/06_gnn.py --dry-run against the configured Project 1 tree; skipped when that tree is absent."""
+    import json
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    import pytest
+
+    from bridgegnn import config
+
+    cfg = config.load()
+    if not (config.p1_outputs(cfg) / "graph_main.graphml").exists():
+        pytest.skip("Project 1 outputs not available")
+    script = Path(__file__).resolve().parents[1] / "scripts" / "06_gnn.py"
+    proc = subprocess.run([sys.executable, str(script), *argv, "--dry-run"], capture_output=True, text=True)
+    return proc.returncode, proc.stdout, proc.stderr
+
+
+def test_anchor_core_dry_run_adds_one_input_dim_and_rejects_hetero():
+    import json
+
+    base_argv = ["--run-id", "t", "--target", "mental_health", "--arch", "sage"]
+    code, out, _ = _dry_run(base_argv)
+    assert code == 0
+    base = json.loads(out)
+    code, out, _ = _dry_run([*base_argv, "--anchor", "core"])
+    assert code == 0
+    anc = json.loads(out)
+    assert anc["model_kwargs"]["in_dim"] == base["model_kwargs"]["in_dim"] + 1
+    assert anc["model_kwargs"]["anchor_col"] == base["model_kwargs"]["in_dim"]
+    assert base["model_kwargs"].get("anchor_col", -1) == -1 and base["flags"].get("anchor", "none") == "none"
+    assert anc["flags"]["anchor"] == "core" and anc["flags"]["n_anchors"] == 10
+    code, _, err = _dry_run(["--run-id", "t", "--target", "mental_health", "--arch", "hetero", "--anchor", "core"])
+    assert code != 0 and "anchor" in err

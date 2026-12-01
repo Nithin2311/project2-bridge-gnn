@@ -156,3 +156,59 @@ def test_cov_scaler_fit_only_on_given_examples(built):
     assert abs(float(np.mean([e.cov[k] for e in scaled]))) < 1e-5
     kf = names.index("demo_female")
     assert set(np.unique([e.cov[kf] for e in scaled])) <= {0.0, 1.0}
+
+
+def test_flags_unchanged_without_anchors(built):
+    fc = data.feature_columns(built["groups"], ALL)
+    assert fc["flags"] == ["is_virtual", "is_context"]
+    assert data.feature_columns(built["groups"], ALL, anchors=True)["flags"] == ["is_virtual", "is_context", "is_anchor"]
+    e = ex(built)[0]
+    assert e.x.shape[1] == len(built["groups"]["node_columns"]) + 3 + 2
+
+
+def test_anchors_appended_in_index_order_with_flag(built, synth):
+    core = sorted(synth.targets["core"]["mental_health"])
+    exs = ex(built, anchors=tuple(core))
+    cat_of = dict(zip(built["node_index"]["idx"], built["node_index"]["category"]))
+    idx_of = {v: k for k, v in cat_of.items()}
+    n_static = len(built["groups"]["node_columns"])
+    expected = sorted(core, key=lambda c: idx_of[c])
+    for e in exs:
+        assert e.x.shape[1] == n_static + 3 + 3
+        anchor_rows = np.where(e.x[:, -1] == 1)[0]
+        assert [cat_of[e.node_ids[i]] for i in anchor_rows] == expected
+        assert (e.x[anchor_rows, -2] == 0).all()                                  # anchors are not context nodes
+        assert (e.x[anchor_rows, n_static:n_static + 3] == 0).all()               # TEMP zero on anchors
+        patient = e.node_ids[: len(e.node_ids) - len(core)]
+        assert not set(patient.tolist()) & {idx_of[c] for c in core}             # core codes are never patient nodes
+        assert list(anchor_rows) == list(range(len(e.node_ids) - len(core), len(e.node_ids)))   # anchors last
+
+
+def test_anchor_virtual_row_keeps_virtual_node_first(built, synth):
+    core = sorted(synth.targets["core"]["mental_health"])
+    first = built["rows_t"].head(1)
+    pid = first["person_id"][0]
+    rc_without = built["rc"].filter(pl.col("person_id") != pid)      # the row has no codes left: virtual node + anchors
+    opts = replace(built["opts"], anchors=tuple(core))
+    e = data.build_examples(first, rc_without, "mental_health", built["node_index"], built["X"], built["groups"], built["g"], opts, CFG)[0]
+    assert e.x.shape[0] == 1 + len(core) and e.node_ids[0] == -1
+    assert e.x[0, -3] == 1 and (e.x[1:, -3] == 0).all() and (e.x[1:, -1] == 1).all()
+    assert (e.x[0, :-3] == 0).all()
+    assert (e.edge_index >= 1).all()                                 # anchor-anchor edges never touch the virtual node
+    plain = data.build_examples(first, rc_without, "mental_health", built["node_index"], built["X"], built["groups"], built["g"], built["opts"], CFG)[0]
+    assert plain.x.shape == (1, e.x.shape[1] - 1) and plain.x[0, -2] == 1 and plain.edge_index.shape == (2, 0)
+
+
+def test_anchor_edges_included(built, synth):
+    core = set(synth.targets["core"]["mental_health"])
+    g = built["g"]
+    exs = ex(built, anchors=tuple(sorted(core)))
+    cat_of = dict(zip(built["node_index"]["idx"], built["node_index"]["category"]))
+    n_anchor_edges = 0
+    for e in exs:
+        cats = [cat_of[i] if i >= 0 else None for i in e.node_ids]
+        for s, d in e.edge_index.T:
+            assert g.has_edge(cats[s], cats[d])
+            if cats[s] in core or cats[d] in core:
+                n_anchor_edges += 1
+    assert n_anchor_edges > 0

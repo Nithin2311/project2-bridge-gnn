@@ -4,6 +4,11 @@ A row's node set = its codes in the lookback window that are main-graph nodes, n
 not in `drop_codes`; optionally plus 1-hop layer neighbours as context nodes. Node features = selected static
 columns of the node matrix, optional per-row temporal columns, and two flags (is_virtual, is_context). Edges =
 the induced subgraph on the chosen layer. A row with no nodes left gets one virtual node.
+
+With `Options.anchors` (step 06 `--anchor core`, post hoc experiment B7) the target core's nodes are appended to
+every row after the patient nodes, a third flag `is_anchor` marks them, their TEMP columns are zero, and the induced
+subgraph includes code-anchor and anchor-anchor edges; the virtual row keeps its virtual node before the anchors.
+Without anchors nothing changes: two flags, same arrays as before.
 """
 from __future__ import annotations
 
@@ -23,6 +28,7 @@ UTIL_NAMES = ["util_n_codes", "util_n_rows", "util_n_visit_days", "util_days_sin
 UNSCALED = {"demo_female"}
 N_TEMP = 3
 N_FLAGS = 2
+ANCHOR_FLAG = "is_anchor"
 
 
 @dataclass
@@ -35,6 +41,7 @@ class Options:
     drop_codes: set[str]
     directed: bool
     symmetrise: bool
+    anchors: tuple[str, ...] = ()
 
 
 @dataclass
@@ -71,9 +78,10 @@ def static_columns(groups: dict[str, list[str]], features: list[str]) -> list[in
     return wanted
 
 
-def feature_columns(groups: dict, features: list[str]) -> dict:
+def feature_columns(groups: dict, features: list[str], anchors: bool = False) -> dict:
     static = static_columns(groups, features)
-    return {"static_cols": static, "temp": "TEMP" in features, "flags": ["is_virtual", "is_context"],
+    flags = ["is_virtual", "is_context"] + ([ANCHOR_FLAG] if anchors else [])
+    return {"static_cols": static, "temp": "TEMP" in features, "flags": flags,
             "n_static": len(static), "n_temp": N_TEMP if "TEMP" in features else 0}
 
 
@@ -88,7 +96,8 @@ def _window_filter(lookback: int) -> pl.Expr:
 def build_examples(rows_t: pl.DataFrame, row_codes: pl.DataFrame, target: str, node_index: pl.DataFrame,
                    X: np.ndarray, groups: dict, g_layer: nx.Graph | nx.DiGraph, opts: Options, cfg: dict) -> list[Example]:
     cat2idx = dict(zip(node_index["category"].to_list(), node_index["idx"].to_list()))
-    fc = feature_columns(groups, opts.features)
+    fc = feature_columns(groups, opts.features, anchors=bool(opts.anchors))
+    n_flags = len(fc["flags"])
     Xs = X[:, fc["static_cols"]].astype(np.float32) if fc["static_cols"] else np.zeros((X.shape[0], 0), np.float32)
     use_temp = fc["temp"]
     recent = int(cfg["windows"]["recent_days"])
@@ -157,25 +166,35 @@ def build_examples(rows_t: pl.DataFrame, row_codes: pl.DataFrame, target: str, n
                 if u in g_layer:
                     ctx |= nbrs(u)
             context = sorted((c for c in ctx if c not in cs and c in cat2idx and c not in excluded_from_context), key=lambda c: cat2idx[c])
-        nodes = codes + context
+        anchors: list[str] = []
+        if opts.anchors:
+            present = set(codes) | set(context)
+            anchors = sorted((a for a in opts.anchors if a in cat2idx and a not in present), key=lambda c: cat2idx[c])
+        patient = codes + context
+        nodes = patient + anchors
+        virtual = 1 if not patient else 0          # a row without patient nodes gets a virtual node in position 0
+        n_rows = virtual + len(nodes)
+        ids = np.array(([-1] if virtual else []) + [cat2idx[c] for c in nodes], dtype=np.int64)
+        static = np.zeros((n_rows, Xs.shape[1]), np.float32)
         if nodes:
-            ids = np.array([cat2idx[c] for c in nodes], dtype=np.int64)
-            parts = [Xs[ids]]
-            if use_temp:
-                tmp = np.zeros((len(nodes), N_TEMP), np.float32)
-                for i, c in enumerate(codes):
-                    tmp[i] = temp_by_code[c]
-                parts.append(tmp)
-            flags = np.zeros((len(nodes), N_FLAGS), np.float32)
-            flags[len(codes):, 1] = 1.0
-            parts.append(flags)
-            x = np.concatenate(parts, axis=1).astype(np.float32)
-            ei, ew = edges_for(nodes)
-        else:
-            ids = np.array([-1], dtype=np.int64)
-            x = np.zeros((1, Xs.shape[1] + (N_TEMP if use_temp else 0) + N_FLAGS), np.float32)
-            x[0, -2] = 1.0
-            ei, ew = np.zeros((2, 0), dtype=np.int64), np.zeros(0, np.float32)
+            static[virtual:] = Xs[ids[virtual:]]
+        parts = [static]
+        if use_temp:
+            tmp = np.zeros((n_rows, N_TEMP), np.float32)
+            for i, c in enumerate(codes):
+                tmp[i] = temp_by_code[c]
+            parts.append(tmp)
+        flags = np.zeros((n_rows, n_flags), np.float32)
+        if virtual:
+            flags[0, 0] = 1.0
+        flags[virtual + len(codes):virtual + len(patient), 1] = 1.0
+        if anchors:
+            flags[virtual + len(patient):, 2] = 1.0
+        parts.append(flags)
+        x = np.concatenate(parts, axis=1).astype(np.float32)
+        ei, ew = edges_for(nodes) if nodes else (np.zeros((2, 0), dtype=np.int64), np.zeros(0, np.float32))
+        if virtual and ei.size:
+            ei = ei + 1
         cov_vals = []
         if "DEMO" in opts.features:
             cov_vals += [float(r["age_at_index"]), 1.0 if r["sex"] == "female" else 0.0]
