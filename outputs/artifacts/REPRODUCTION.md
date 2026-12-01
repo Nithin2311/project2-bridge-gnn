@@ -227,3 +227,17 @@ seed 0, anchored against counterpart): cardiometabolic 0.270 vs 0.267 (GraphSAGE
 (GCN); hematology 0.148 vs 0.148, 0.155 vs 0.141, 0.158 vs 0.157; mental health 0.120 vs 0.117, 0.118 vs 0.111,
 0.121 vs 0.115. Honest scope: the single-command `run_all.sh` at this commit has not been repeated; the new steps and the
 08 chain were each run once in the clone as listed.
+
+Proximity features (step 02b, re-run after the final review to write `proximity_summary.csv`; the step is deterministic and the
+per-row files are unchanged in content): per target, rows / core members / share of rows with no seed code / mean PageRank mass on
+the core on Layer U and on Layer D / mean adjacent share / mean hop distance:
+
+- cardiometabolic: 1,681 / 53 / 0.017 / 0.1029 / 0.0089 / 0.517 / 1.147
+- cancer_hematologic: 5,443 / 21 / 0.008 / 0.0331 / 0.0030 / 0.603 / 1.072
+- mental_health: 4,430 / 10 / 0.009 / 0.0201 / 0.0013 / 0.653 / 1.077
+- cancer_metastatic: 8,963 / 10 / 0.006 / 0.0072 / 0.0000 / 0.133 / 1.299
+
+Definition note (final review): each PageRank score is the mean over the row's seed codes of that code's single-seed PageRank mass on
+the core. On Layer U this equals personalising uniformly on the seed set; on Layer D (379 of 496 nodes dangling) it does not, and
+the mean-of-single-seed quantity is what was computed and reported. A future full re-run would add the flags `anchor: none` and
+`n_anchors: 0` to every existing GNN run's `params_json` (flags only; no number changes).
