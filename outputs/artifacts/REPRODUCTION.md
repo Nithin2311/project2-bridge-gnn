@@ -194,3 +194,36 @@ evaluation and figures of the main run come from one command at `e98d56e`; B2, t
 step 10 and the figures were added in the same clone at the later commits named above and were each run once. A reader
 who runs `run_all.sh` at `main` today gets all of them in one command; that single-command run has not itself been
 repeated.
+
+### Fifth pass (2026-12-01): the post hoc family after the instructor's review
+
+Design `docs/REVISION-DESIGN.md` (pre-registration in its Section 5), plan `docs/plans/plan8-revision.md`. Run in the same clone,
+pulled to branch `nithin/revision-kim` (code at `9a8b670` for the runs and the 08 chain, `8a91c17` for the macros). Nothing
+upstream of step 05 among the modelling steps was re-run; every previously reported row is unchanged.
+
+| What | Commands in the clone | Runtime | Exit |
+|---|---|---|---|
+| Proximity features (new step) | `02b_proximity.py` | 34 s | 0 |
+| Edgeless GAT / GCN | `07_experiments.py --ids D1-empty-gat D1-empty-gcn` (6 jobs) | about 40 min, concurrent with 02b and the baselines | 0 |
+| Proximity logistic regressions | `07_experiments.py --ids B-cov_prox_lr B-bridge_prox_lr` (6 jobs) | about 10 min | 0 |
+| Target-anchored GNNs | `07_experiments.py --ids B7-sage B7-gat B7-gcn` (9 jobs) | about 2 h 20 min, concurrent with 08s | 0 |
+| Within-stratum paired deltas (new step) | `08_strata_paired.py` (first run) | 1,721 s under contention | 0 |
+| Evaluation chain | `run_all.sh --from 08` (08: 3,145 s; 08f 3 s; 08b 1 s; 08s 1,475 s; collect; macros) | 1 h 17 min | 0 |
+| Cohort tables | `10_cohort_tables.py` then `run_all.sh --from collect` (label_counts.csv had not been produced in this clone) | 2 s | 0 |
+
+Comparison, `compare_runs.py` old = the pass-4 artifacts committed on `main` (`5d3ecc5`), new = this clone: 254 exact column
+comparisons, 0 within tolerance, 0 exceeding, 1 file present only in the new tree (`eval/tables/paired_strata.csv`, new step).
+The eight "rows differ" entries are row-count differences only: a key join on every shared table finds every old row and no
+value difference (`results/gnn.csv` 585/585, `results/baselines.csv` 175/175, `eval/tables/paired.csv` 642/642,
+`runs_agg.csv` 152/152, `strata.csv` 1,744/1,744, `sex_gap.csv` 34/34; `reliability.csv` is compared positionally and gained
+rows for the new runs). New rows: 75 GNN result rows (D1-empty-gat, D1-empty-gcn, B7-sage, B7-gat, B7-gcn), 30 baseline
+rows (B-cov_prox_lr, B-bridge_prox_lr), 288 paired rows (the pre-registered pairings, seed-mean and per-seed), 180
+within-stratum rows. The generated report fragments of step 08b are byte-identical to pass 4 (the post hoc pairings are
+excluded from the Benjamini-Hochberg family by `eval.post_hoc_runs`); `report/macros.tex` gains the post hoc keys, the
+`\pairs` strata keys, the median test age and the development out-of-fold AUPRC per run.
+
+Development-set record, written before any test column of the anchored runs was read (out-of-fold AUPRC on selection
+seed 0, anchored against counterpart): cardiometabolic 0.270 vs 0.267 (GraphSAGE), 0.260 vs 0.245 (GAT), 0.257 vs 0.241
+(GCN); hematology 0.148 vs 0.148, 0.155 vs 0.141, 0.158 vs 0.157; mental health 0.120 vs 0.117, 0.118 vs 0.111,
+0.121 vs 0.115. Honest scope: the single-command `run_all.sh` at this commit has not been repeated; the new steps and the
+08 chain were each run once in the clone as listed.

@@ -197,3 +197,12 @@ def test_median_test_age_scalar_per_core(tmp_path):
     out = report_macros.build(a, None)
     assert re.search(r"testAgeMedianCM\}\{48\}", out) and re.search(r"testAgeMedianHeme\}\{61\}", out)
     assert re.search(r"testFemalePctCM\}\{73\}", out)
+
+
+def test_dev_oof_auprc_macro_from_results(tmp_path):
+    a = tree(tmp_path)
+    write(a, "results/gnn.csv", pl.DataFrame({"run_id": ["G-sage", "G-sage", "B7-sage"], "target": ["cardiometabolic"] * 3, "seed": [0, 1, 0],
+                                              "test_auroc": [0.6, 0.61, 0.62], "dev_oof_auprc": [0.2671, 0.2671, 0.2704]}))
+    out = report_macros.build(a, None)
+    assert r"\csname res:G-sage:cardiometabolic:dev_oof_auprc\endcsname{0.267}" in out
+    assert r"\csname res:B7-sage:cardiometabolic:dev_oof_auprc\endcsname{0.270}" in out

@@ -132,6 +132,12 @@ def build(artifacts: Path, rows_summary: dict | None, post_hoc_runs: Iterable[st
                 lines.append(_csname("pairs", [*key, c], _fmt(r[c], "{:+.3f}")))
             for c in ("n", "pos"):
                 lines.append(_csname("pairs", [*key, c], _fmt(r[c], "{:d}")))
+    gnn_f = artifacts / "results/gnn.csv"
+    if gnn_f.exists():   # development out-of-fold AUPRC of the selection seed (the score every GNN was selected on)
+        g = pl.read_csv(gnn_f, infer_schema_length=None)
+        if "dev_oof_auprc" in g.columns:
+            for r in g.sort("seed").group_by("run_id", "target", maintain_order=True).first().iter_rows(named=True):
+                lines.append(_csname("res", [r["run_id"], r["target"], "dev_oof_auprc"], _fmt(r["dev_oof_auprc"], "{:.3f}")))
     runs_f = artifacts / "eval/tables/runs.csv"
     if runs_f.exists():
         rr = pl.read_csv(runs_f, infer_schema_length=None)
