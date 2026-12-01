@@ -152,3 +152,22 @@ def test_macros_censored_counts_from_label_counts(tmp_path):
                                                      "rows": [1863, 664], "positives": [163, 56], "censored": [182, 70]}))
     out = report_macros.build(a, None)
     assert r"\newcommand{\nCensoredCM}{182}" in out and r"\newcommand{\nCensoredTestCM}{70}" in out
+
+
+def test_post_hoc_runs_excluded_from_bh(tmp_path):
+    import re
+
+    a = tree(tmp_path)
+    paired = pl.read_csv(a / "eval/tables/paired.csv")
+    extra = paired.with_columns(pl.lit("D1-empty-gat").alias("run_id"), pl.lit("G-gat").alias("baseline"))
+    pl.concat([paired, extra]).write_csv(a / "eval/tables/paired.csv")
+
+    def n_pairings(text):
+        return int(re.search(r"nPairings\}\{(\d+)\}", text).group(1))
+
+    without = report_macros.build(a, None, post_hoc_runs=["D1-empty-gat"])
+    assert n_pairings(without) == 1
+    assert r"\csname pair:D1-empty-gat:G-gat:cardiometabolic:q_bh\endcsname{n/a}" in without
+    assert r"\csname pair:D1-empty-gat:G-gat:cardiometabolic:d_auroc\endcsname{" in without     # interval still reported
+    assert r"\csname pair:G-sage:B-hgb_all:cardiometabolic:q_bh\endcsname{n/a}" not in without
+    assert n_pairings(report_macros.build(a, None)) == 2

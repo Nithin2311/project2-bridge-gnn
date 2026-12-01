@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import math
 from pathlib import Path
+from typing import Iterable
 
 import numpy as np
 import polars as pl
@@ -74,8 +75,11 @@ def _check_main_runs(agg: pl.DataFrame) -> None:
         raise ValueError("main runs must have five-seed aggregates: " + "; ".join(bad))
 
 
-def build(artifacts: Path, rows_summary: dict | None) -> str:
+def build(artifacts: Path, rows_summary: dict | None, post_hoc_runs: Iterable[str] = ()) -> str:
+    """`post_hoc_runs`: pairings touching these runs are reported interval-only (p and q = n/a) and stay out of the
+    Benjamini-Hochberg family and its counts (docs/REVISION-DESIGN.md section 5)."""
     artifacts = Path(artifacts)
+    post_hoc = list(post_hoc_runs)
     lines = [HEADER]
     agg = pl.read_csv(artifacts / "eval/tables/runs_agg.csv", infer_schema_length=None)
     _check_main_runs(agg)
@@ -102,7 +106,7 @@ def build(artifacts: Path, rows_summary: dict | None) -> str:
         head = head.join(per_seed, on=["run_id", "baseline", "target"], how="left")
         # multiplicity: normal-approximation p from each quoted interval, Benjamini-Hochberg over the primary-target pairings
         from .eval import metrics as _m
-        primary = head.filter(pl.col("target") != "cancer_metastatic")
+        primary = head.filter((pl.col("target") != "cancer_metastatic") & ~pl.col("run_id").is_in(post_hoc) & ~pl.col("baseline").is_in(post_hoc))
         pvals = np.array([_m.interval_pvalue(r["d_auroc"], r["d_auroc_lo"], r["d_auroc_hi"]) for r in primary.iter_rows(named=True)])
         qvals = _m.bh_qvalues(pvals)
         qmap = {(r["run_id"], r["baseline"], r["target"]): (pv, qv) for r, pv, qv in zip(primary.iter_rows(named=True), pvals, qvals)}
@@ -240,7 +244,7 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--out", type=Path, default=config.REPO_ROOT / "report" / "macros.tex")
     args = ap.parse_args(argv)
     summary = rows_summary_from(args.rows, cfg) if args.rows.exists() else None
-    text = build(args.artifacts, summary)
+    text = build(args.artifacts, summary, cfg["eval"].get("post_hoc_runs", []))
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(text, encoding="utf-8")
     print(f"wrote {args.out} ({text.count(chr(10))} lines{'' if summary else ', no rows summary'})")

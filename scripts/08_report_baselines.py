@@ -197,7 +197,8 @@ def main() -> None:
             pl.len().alias("n_seeds"), ((pl.col("d_auroc_lo") > 0) | (pl.col("d_auroc_hi") < 0)).sum().alias("n_excl"))
         pooled = pooled.join(per, on=["run_id", "baseline", "target"], how="left")
         from bridgegnn.eval import metrics as _m
-        prim = pooled.filter(pl.col("target") != "cancer_metastatic")
+        post_hoc = list(config.load()["eval"].get("post_hoc_runs", []))   # exploratory pairings stay out of the BH family (q printed as n/a)
+        prim = pooled.filter((pl.col("target") != "cancer_metastatic") & ~pl.col("run_id").is_in(post_hoc) & ~pl.col("baseline").is_in(post_hoc))
         pv = np.array([_m.interval_pvalue(r["d_auroc"], r["d_auroc_lo"], r["d_auroc_hi"]) for r in prim.iter_rows(named=True)])
         qv = _m.bh_qvalues(pv)
         qmap = {(r["run_id"], r["baseline"], r["target"]): q for r, q in zip(prim.iter_rows(named=True), qv)}
