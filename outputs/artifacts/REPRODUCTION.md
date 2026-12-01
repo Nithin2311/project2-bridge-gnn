@@ -241,3 +241,13 @@ Definition note (final review): each PageRank score is the mean over the row's s
 the core. On Layer U this equals personalising uniformly on the seed set; on Layer D (379 of 496 nodes dangling) it does not, and
 the mean-of-single-seed quantity is what was computed and reported. A future full re-run would add the flags `anchor: none` and
 `n_anchors: 0` to every existing GNN run's `params_json` (flags only; no number changes).
+
+### Sixth pass (2026-12-01, after the third review panel)
+
+One new pairing, `B6c` (the frozen 1-hop context-expansion run) against `G-sage`, added to `eval.paired_runs` and `eval.post_hoc_runs`
+at the panel's request; no model retrained. In the clone (code `7b91bcd` for step 08, `c8d89bb` for figures and macros):
+`08_evaluate.py` (about 2 h 20 min under contention), `08_figures.py`, `08_report_baselines.py`, then `run_all.sh --from collect`.
+`compare_runs.py` against the pass-5 artifacts: 271 exact column comparisons, 0 within tolerance, 0 exceeding; the only row
+additions are the three seed-mean and fifteen per-seed `B6c` vs `G-sage` rows in `paired.csv` (seed-mean: cardiometabolic
++0.036 [-0.019, +0.085], hematology -0.021 [-0.057, +0.017], mental health +0.042 [-0.026, +0.118]). Also in this pass: the curated
+figures redrawn at two-column size (`eval/figures.py`, no number changes) and thousands separators in every integer macro.
