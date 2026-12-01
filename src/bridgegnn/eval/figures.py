@@ -34,7 +34,7 @@ TARGET_NAMES = {"cardiometabolic": "cardiometabolic core", "cancer_hematologic":
 # Native size of the curated report figure: the full text width of the two-column page (7.1 in) so it is included at
 # scale 1 and its labels keep their point size (a 10.5 in figure scaled to the column was unreadable).
 MAIN_FIGSIZE = (7.2, 2.6)
-MAIN_FONT = {"font.size": 8, "axes.titlesize": 9, "axes.labelsize": 8, "legend.fontsize": 7, "xtick.labelsize": 7, "ytick.labelsize": 7}
+MAIN_FONT = {"font.size": 8, "axes.titlesize": 9, "axes.labelsize": 8, "legend.fontsize": 6.5, "xtick.labelsize": 7, "ytick.labelsize": 7}
 
 
 def main_figure(preds: pl.DataFrame, target: str, runs: list[str], out: Path, bins: int = 10) -> list[str]:

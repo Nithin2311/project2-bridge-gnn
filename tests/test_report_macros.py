@@ -206,3 +206,8 @@ def test_dev_oof_auprc_macro_from_results(tmp_path):
     out = report_macros.build(a, None)
     assert r"\csname res:G-sage:cardiometabolic:dev_oof_auprc\endcsname{0.267}" in out
     assert r"\csname res:B7-sage:cardiometabolic:dev_oof_auprc\endcsname{0.270}" in out
+
+
+def test_integer_macros_carry_thousands_separators():
+    assert report_macros._fmt(20517, "{:d}") == "20,517" and report_macros._fmt(91, "{:d}") == "91"
+    assert report_macros._fmt(1752.0, "{:d}") == "1,752"

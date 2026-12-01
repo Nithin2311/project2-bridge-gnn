@@ -212,7 +212,7 @@ upstream of step 05 among the modelling steps was re-run; every previously repor
 | Cohort tables | `10_cohort_tables.py` then `run_all.sh --from collect` (label_counts.csv had not been produced in this clone) | 2 s | 0 |
 
 Comparison, `compare_runs.py` old = the pass-4 artifacts committed on `main` (`5d3ecc5`), new = this clone: 254 exact column
-comparisons, 0 within tolerance, 0 exceeding, 1 file present only in the new tree (`eval/tables/paired_strata.csv`, new step).
+comparisons, 0 within tolerance, 8 row-count flags (the script exits 1 on them; no value differs), 1 file present only in the new tree (`eval/tables/paired_strata.csv`, new step).
 The eight "rows differ" entries are row-count differences only: a key join on every shared table finds every old row and no
 value difference (`results/gnn.csv` 585/585, `results/baselines.csv` 175/175, `eval/tables/paired.csv` 642/642,
 `runs_agg.csv` 152/152, `strata.csv` 1,744/1,744, `sex_gap.csv` 34/34; `reliability.csv` is compared positionally and gained

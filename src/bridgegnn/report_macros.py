@@ -49,7 +49,7 @@ def _fmt(value, spec: str) -> str:
     if value is None or (isinstance(value, float) and math.isnan(value)):
         return "n/a"
     if spec == "{:d}":
-        return str(round(float(value)))
+        return f"{round(float(value)):,}"   # thousands separators in every integer macro
     text = spec.format(float(value))
     if "+" in spec:
         return r"\mbox{" + text + "}"   # signed deltas: keep the sign on the same line as the digits
