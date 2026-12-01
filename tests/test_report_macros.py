@@ -171,3 +171,16 @@ def test_post_hoc_runs_excluded_from_bh(tmp_path):
     assert r"\csname pair:D1-empty-gat:G-gat:cardiometabolic:d_auroc\endcsname{" in without     # interval still reported
     assert r"\csname pair:G-sage:B-hgb_all:cardiometabolic:q_bh\endcsname{n/a}" not in without
     assert n_pairings(report_macros.build(a, None)) == 2
+
+
+def test_pairs_macro_from_paired_strata(tmp_path):
+    a = tree(tmp_path)
+    write(a, "eval/tables/paired_strata.csv", pl.DataFrame({
+        "run_id": ["G-sage"], "baseline": ["B-cov_lr"], "target": ["cardiometabolic"], "stratum": ["sparse_history"], "level": ["lt10"],
+        "seed": [-1], "n": [435], "pos": [42], "n_seeds_a": [5], "n_seeds_b": [1], "d_auroc": [0.0123], "d_auroc_lo": [-0.05],
+        "d_auroc_hi": [0.07], "d_auprc": [0.0], "d_auprc_lo": [-0.01], "d_auprc_hi": [0.02]}))
+    out = report_macros.build(a, None)
+    assert r"\newcommand{\pairs}[6]" in out
+    assert r"\csname pairs:G-sage:B-cov_lr:cardiometabolic:sparse_history:lt10:d_auroc\endcsname{\mbox{+0.012}}" in out
+    assert r"\csname pairs:G-sage:B-cov_lr:cardiometabolic:sparse_history:lt10:n\endcsname{435}" in out
+    assert r"\csname pairs:G-sage:B-cov_lr:cardiometabolic:sparse_history:lt10:pos\endcsname{42}" in out
