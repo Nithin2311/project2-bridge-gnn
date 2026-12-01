@@ -31,10 +31,16 @@ TARGET_NAMES = {"cardiometabolic": "cardiometabolic core", "cancer_hematologic":
                 "mental_health": "mental-health and sleep core", "cancer_metastatic": "metastatic-associated core"}
 
 
+# Native size of the curated report figure: the full text width of the two-column page (7.1 in) so it is included at
+# scale 1 and its labels keep their point size (a 10.5 in figure scaled to the column was unreadable).
+MAIN_FIGSIZE = (7.2, 2.6)
+MAIN_FONT = {"font.size": 8, "axes.titlesize": 9, "axes.labelsize": 8, "legend.fontsize": 7, "xtick.labelsize": 7, "ytick.labelsize": 7}
+
+
 def main_figure(preds: pl.DataFrame, target: str, runs: list[str], out: Path, bins: int = 10) -> list[str]:
     """Draw the three-panel figure for `runs` that have first-seed test predictions on `target`; returns the runs drawn."""
-    plt.rcParams.update({"font.size": 9, "axes.titlesize": 10, "axes.labelsize": 9, "legend.fontsize": 8})
-    fig, axes = plt.subplots(1, 3, figsize=(10.5, 3.4), gridspec_kw={"width_ratios": [1, 1, 1]})
+    plt.rcParams.update(MAIN_FONT)
+    fig, axes = plt.subplots(1, 3, figsize=MAIN_FIGSIZE, gridspec_kw={"width_ratios": [1, 1, 1]})
     drawn = []
     for run_id in runs:
         sub = preds.filter((pl.col("run_id") == run_id) & (pl.col("target") == target) & (pl.col("split") == "test"))
@@ -80,7 +86,7 @@ def main_figure(preds: pl.DataFrame, target: str, runs: list[str], out: Path, bi
     for ax, loc in zip(axes, ("lower right", "upper right", "upper left")):
         ax.grid(True, lw=0.4, alpha=0.4)
         ax.legend(frameon=False, loc=loc)
-    fig.suptitle(f"{name}, test rows, first seed", y=1.02, fontsize=10)
+    fig.suptitle(f"{name}, test rows, first seed", y=1.02, fontsize=9)
     fig.tight_layout()
     out.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(out, bbox_inches="tight")
