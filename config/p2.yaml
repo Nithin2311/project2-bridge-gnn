@@ -90,6 +90,10 @@ eval:                        # step 08
     - [B2, G-sage]         # bipartite patient-code heterogeneous variant
     - [B-bridge_lr, B-cov_lr]  # what the three bridge summaries add beyond age, sex and utilisation
     - [B-bridge_lr, B-hgb_all] # best compact flat model vs the strongest all-code flat model
+    # post hoc family (docs/REVISION-DESIGN.md section 5): second touch of the test set, reported interval-only
+    - [D1-empty-gat, G-gat]    # edgeless control for GAT
+    - [D1-empty-gcn, G-gcn]    # edgeless control for GCN
+  post_hoc_runs: [D1-empty-gat, D1-empty-gcn]   # pairings touching these runs stay out of the Benjamini-Hochberg family and print q = n/a
 
 rebuild:                     # step 09: time-respecting graph (design 5a, experiment B5) and the temporal backtest
   cutoff: "2020-01-01"       # development records before this date rebuild the graph, cores, bridges, node features

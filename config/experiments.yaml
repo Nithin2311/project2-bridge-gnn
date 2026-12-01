@@ -61,6 +61,8 @@ experiments:
   - {id: D1-rewire4, family: D, base: gnn, targets: primary, overrides: {layer: N, null-graph: rewire4}}
   - {id: D1-shuffle, family: D, base: gnn, targets: primary, overrides: {layer: N, null-graph: shuffle}, note: "edge-shuffled graph"}
   - {id: D1-empty, family: D, base: gnn, targets: primary, overrides: {layer: N, null-graph: empty}, note: "no edges at all: node features, pooling and covariates without message passing (edgeless control)"}
+  - {id: D1-empty-gat, family: D, base: gnn, targets: primary, overrides: {arch: gat, layer: N, null-graph: empty}, note: "edgeless control for GAT (post hoc family, docs/REVISION-DESIGN.md section 5)"}
+  - {id: D1-empty-gcn, family: D, base: gnn, targets: primary, overrides: {arch: gcn, layer: N, null-graph: empty}, note: "edgeless control for GCN (post hoc family)"}
   # D2 (row-wise shuffled node features) is optional in the design; add a --shuffle-features flag to step 06 before enabling it here
 
   # ---- E: model ----
