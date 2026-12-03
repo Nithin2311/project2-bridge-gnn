@@ -21,10 +21,13 @@ def cell(n: float) -> str:
 
 
 def esc(s: str) -> str:
+    """Escape &, %, _ and # so a category code or name can be placed in a LaTeX fragment."""
     return str(s).replace("&", r"\&").replace("%", r"\%").replace("_", r"\_").replace("#", r"\#")
 
 
 def main() -> None:
+    """Step 10 entry point: aggregate cohort CSVs under outputs/cohort/ and LaTeX fragments under report/, from the
+    step 01 rows and row codes and the frozen Project 1 outputs."""
     t0 = time.time()
     cfg = config.load()
     out = config.outputs_dir(cfg)
@@ -33,19 +36,23 @@ def main() -> None:
     rep = config.REPO_ROOT / "report"
     rep.mkdir(exist_ok=True)
     targets = list(cfg["task"]["primary_targets"]) + list(cfg["task"]["secondary_targets"])
+    # 1. Inputs: step 01 rows and row codes; from Project 1 the core definitions, node features, bridges and first-record dates.
     rows = contract.read(out / "rows.parquet", "rows")
     row_codes = contract.read(out / "row_codes.parquet", "row_codes")
     tdef = pl.read_csv(p1 / "target_definitions.csv")
     nf = pl.read_csv(p1 / "p2" / "node_features.csv")
     bridges = pl.read_csv(p1 / "bridges.csv")
     first = pl.read_parquet(p1 / "patient_category.parquet").select("person_id", "category", "first_date")
+    # Triggering-code horizon in days; P1's labels use round(months x 30.44) days (365 at 12 months), one day fewer.
     horizon_days = round(int(cfg["task"]["horizon_months"]) * 30.4375) + 1
 
+    # 2. Aggregate tables: cohort counts, triggering codes, masked subgraph sizes, core members and bridge carriers.
     core = {t: tdef.filter((pl.col("target") == t) & pl.col("in_core"))["category"].to_list() for t in targets}
     coh = cohort.cohort_table(rows, tuple(cfg["split"]["dev"]))
     trig = cohort.triggering_codes(rows.filter(pl.col("positive")), first, core, horizon_days)
     sizes = cohort.subgraph_sizes(rows, row_codes, targets)
     members = cohort.core_members(tdef, nf)
+    # B-flag codes per target: bridge survivors over the pairs that involve the target (the codes A1b drops).
     flags = {t: sorted(nodefeat.bflag_codes(nf, bridges, t)) for t in targets}
     carriers = cohort.bridge_carriers(rows, row_codes, flags)
     # Project 1's label counts for the task definition: rows, positives and censored rows (death or record end inside
@@ -58,7 +65,9 @@ def main() -> None:
         df.write_csv(out / "cohort" / f"{name}.csv")
 
     # ---- LaTeX fragments ----
+    # 3. LaTeX fragments for the report; counts below five in the trigger and carrier tables are suppressed through cell().
     names = dict(zip(nf["category"].to_list(), nf["name"].to_list())) if "name" in nf.columns else {}
+    # Cohort table: development and test counts per target, test composition, and median [IQR] nodes per row after masking.
     lines = [r"\begin{tabular}{lrrrrrrrrr}", r"\hline",
              r"Target & Dev rows & Dev patients & Dev pos. & Test rows & Test patients & Test pos. & Female (test) & Age 65+ (test) & Median nodes \\", r"\hline"]
     for r in coh.iter_rows(named=True):
@@ -69,6 +78,7 @@ def main() -> None:
     lines += [r"\hline", r"\end{tabular}"]
     (rep / "cohort-table.tex").write_text("\n".join(lines) + "\n")
 
+    # Triggering codes: the six most frequent per target, the remainder pooled into one "other" line.
     lines = [r"\begin{tabular}{llrr}", r"\hline", r"Target & Triggering code (first core code in the horizon; same-day ties share credit) & Positives & Share \\", r"\hline"]
     for t in targets:
         sub = trig.filter(pl.col("target") == t).head(6)
@@ -82,6 +92,7 @@ def main() -> None:
     lines.append(r"\end{tabular}")
     (rep / "trigger-table.tex").write_text("\n".join(lines) + "\n")
 
+    # Core members per target with development prevalence; chapter-block members carry a superscript b.
     lines = [r"\begin{tabular}{llp{0.62\textwidth}}", r"\hline", r"Target & Members & Core codes with development prevalence (chapter-block members marked $^{b}$) \\", r"\hline"]
     for t in targets:
         sub = members.filter(pl.col("target") == t)
@@ -90,12 +101,13 @@ def main() -> None:
     lines += [r"\hline", r"\end{tabular}"]
     (rep / "core-table.tex").write_text("\n".join(lines) + "\n")
 
+    # Bridge carriers: eligible and positive rows carrying each B-flag code in the 1,095-day window.
     lines = [r"\begin{tabular}{lp{0.42\textwidth}rrr}", r"\hline", r"Target & Bridge code & Eligible rows carrying it & Positive rows carrying it & Eligible rows \\", r"\hline"]
     for r in carriers.iter_rows(named=True):
         lines.append(f"{SHORT.get(r['target'], r['target'])} & {esc(r['category'])} {esc(names.get(r['category'], ''))} & {cell(r['n_rows'])} & {cell(r['n_pos_rows'])} & {r['n_rows_total']:,} \\\\")
     lines += [r"\hline", r"\end{tabular}"]
     (rep / "bridge-carriers-table.tex").write_text("\n".join(lines) + "\n")
-    print(f"wrote {out / 'cohort'} (5 tables) and 4 fragments in {rep}  ({time.time() - t0:.0f}s)")
+    print(f"wrote {out / 'cohort'} (6 tables) and 4 fragments in {rep}  ({time.time() - t0:.0f}s)")
 
 
 if __name__ == "__main__":

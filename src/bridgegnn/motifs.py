@@ -21,6 +21,7 @@ CONNECTED = {"021D", "021U", "021C", "111D", "111U", "030T", "030C", "201", "120
 
 
 def triad_census(dg: nx.DiGraph) -> dict[str, int]:
+    """Counts of the 16 NetworkX triad classes of a digraph (Layer D or one of its rewirings), as plain ints."""
     return {k: int(v) for k, v in nx.triadic_census(dg).items()}
 
 
@@ -33,12 +34,13 @@ def _rewire(dg: nx.DiGraph, seed: int, swaps_per_edge: int = 10, no_reciprocal: 
     edges must lie on those undirected pairs (the Layer-U-restricted null)."""
     rng = random.Random(seed)
     h = dg.copy()
-    if no_reciprocal is None:
+    if no_reciprocal is None:   # read the no-reciprocal property off the input when the caller does not say
         no_reciprocal = not any(h.has_edge(v, u) for u, v in h.edges())
     edges = list(h.edges())
     m = len(edges)
     if m < 2:
         return h
+    # swaps_per_edge successful swaps per edge, capped at 100 attempts per edge so a tightly constrained null still ends
     target, tries, done = swaps_per_edge * m, 0, 0
     while done < target and tries < 100 * m:
         tries += 1
@@ -47,7 +49,7 @@ def _rewire(dg: nx.DiGraph, seed: int, swaps_per_edge: int = 10, no_reciprocal: 
             continue
         a, b = edges[i]
         c, d = edges[j]
-        if a == d or c == b or h.has_edge(a, d) or h.has_edge(c, b):
+        if a == d or c == b or h.has_edge(a, d) or h.has_edge(c, b):   # no self-loop, no duplicate edge
             continue
         if no_reciprocal and (h.has_edge(d, a) or h.has_edge(b, c)):
             continue
@@ -57,7 +59,7 @@ def _rewire(dg: nx.DiGraph, seed: int, swaps_per_edge: int = 10, no_reciprocal: 
         h.remove_edge(c, d)
         h.add_edge(a, d)
         h.add_edge(c, b)
-        edges[i], edges[j] = (a, d), (c, b)
+        edges[i], edges[j] = (a, d), (c, b)   # keep the edge list in step with h for the next draws
         done += 1
     return h
 
@@ -65,7 +67,7 @@ def _rewire(dg: nx.DiGraph, seed: int, swaps_per_edge: int = 10, no_reciprocal: 
 def _z_p(obs: np.ndarray, nulls: np.ndarray) -> tuple[list, list]:
     """z for connected classes with non-zero null SD; two-sided empirical p with the +1 correction."""
     n = nulls.shape[0]
-    mean, sd = nulls.mean(axis=0), (nulls.std(axis=0, ddof=1) if n > 1 else np.zeros(nulls.shape[1]))
+    mean, sd = nulls.mean(axis=0), (nulls.std(axis=0, ddof=1) if n > 1 else np.zeros(nulls.shape[1]))   # a single draw has no SD
     z, p = [], []
     for k, o, mu, s, col in zip(TRIAD_CLASSES, obs, mean, sd, nulls.T):
         if k in CONNECTED and s > 0:
@@ -84,13 +86,14 @@ def null_census(dg: nx.DiGraph, n: int, seed: int, allowed_pairs: set[frozenset]
     Layer-U-restricted rewirings (null_u_*, z_u, p_emp_u)."""
     obs_d = triad_census(dg)
     obs = np.array([obs_d[k] for k in TRIAD_CLASSES], dtype=float)
+    # free null: degrees kept, any pair allowed; draw i uses seed + i
     free = np.array([[triad_census(_rewire(dg, seed + i))[k] for k in TRIAD_CLASSES] for i in range(n)], dtype=float)
     z, p = _z_p(obs, free)
     out = pl.DataFrame({"triad": TRIAD_CLASSES, "observed": obs.astype(int).tolist(),
                         "null_mean": free.mean(axis=0).tolist(),
                         "null_sd": (free.std(axis=0, ddof=1) if n > 1 else np.zeros(len(TRIAD_CLASSES))).tolist(),
                         "z": pl.Series(z, dtype=pl.Float64), "p_emp": pl.Series(p, dtype=pl.Float64)})
-    if allowed_pairs is not None:
+    if allowed_pairs is not None:   # the primary comparison; seeds offset by 10,000 so no draw repeats a free-null seed
         restr = np.array([[triad_census(_rewire(dg, seed + 10_000 + i, allowed_pairs=allowed_pairs))[k]
                            for k in TRIAD_CLASSES] for i in range(n)], dtype=float)
         z_u, p_u = _z_p(obs, restr)
@@ -103,7 +106,7 @@ def null_census(dg: nx.DiGraph, n: int, seed: int, allowed_pairs: set[frozenset]
 def feed_forward_middle_share(dg: nx.DiGraph, codes: set[str], cores: dict[str, set[str]] | None = None) -> pl.DataFrame:
     """Per code: feed-forward triads (a -> code -> c with a -> c, no reverse edges) where it is the middle; with
     `cores`, also those whose end node c is in a target core and whose start a is not."""
-    total = triad_census(dg)["030T"]
+    total = triad_census(dg)["030T"]   # all feed-forward triads in the graph, the denominator of share_of_ff
     cores = cores or {}
     rows = []
     for b in sorted(codes):
@@ -111,14 +114,14 @@ def feed_forward_middle_share(dg: nx.DiGraph, codes: set[str], cores: dict[str, 
         into = {t: 0 for t in cores}
         if b in dg:
             for a in dg.predecessors(b):
-                if dg.has_edge(b, a):
+                if dg.has_edge(b, a):   # a reciprocal pair rules out 030T (none on Layer D; kept exact for any digraph)
                     continue
                 for c in dg.successors(b):
                     if a == c or dg.has_edge(c, b) or not dg.has_edge(a, c) or dg.has_edge(c, a):
                         continue
-                    n_mid += 1
+                    n_mid += 1   # a -> b -> c with the shortcut a -> c: a feed-forward triad with b in the middle
                     for t, members in cores.items():
-                        if c in members and a not in members:
+                        if c in members and a not in members:   # ends in the target core and starts outside it
                             into[t] += 1
         rows.append({"code": b, "n_middle": n_mid, "share_of_ff": (n_mid / total) if total else 0.0,
                      **{f"n_middle_into_core_{t}": v for t, v in into.items()}})
@@ -138,18 +141,23 @@ def bridge_chains(fd: pl.DataFrame, bridges: set[str], cores: dict[str, set[str]
     fb = fd.filter(pl.col("category").is_in(list(bridges))).rename({"category": "bridge", "first_date": "d_bridge"})
 
     def ordered(later: pl.Expr, earlier: pl.Expr) -> pl.Expr:
+        """`later` at least gap_days after `earlier` (strictly after when the gap is 0), the precedence rule of Layer D."""
         diff = (later - earlier).dt.total_days()
         return diff >= gap_days if gap_days > 0 else diff > 0
 
     parts = []
     for t, members in cores.items():
         fc = fd.filter(pl.col("category").is_in(list(members))).rename({"category": "core_code", "first_date": "d_core"})
+        # chain starts: any code outside this core and the bridge set, R/Z/O and sub-floor categories included
         fa = fd.filter(~pl.col("category").is_in(list(members | bridges))).rename({"category": "a", "first_date": "d_a"})
+        # earliest code of this core on the table before any day-one drop, for the entry rule
         prior = (full.filter(pl.col("category").is_in(list(members)))
                  .group_by("person_id").agg(pl.col("first_date").min().alias("d_core_any")))
         j = (fa.join(fb, on="person_id").join(fc, on="person_id")
+             # both steps ordered with the gap: a before the bridge, the bridge before the core code
              .filter(ordered(pl.col("d_bridge"), pl.col("d_a")) & ordered(pl.col("d_core"), pl.col("d_bridge")))
              .join(prior, on="person_id", how="left")
+             # entry: no code of this core dated before the bridge, so the chain describes entry into the core
              .with_columns((pl.col("d_core_any").is_null() | (pl.col("d_core_any") >= pl.col("d_bridge"))).alias("entry")))
         parts.append(j.group_by("a", "bridge", "core_code").agg(
             pl.col("person_id").n_unique().alias("n_patients"),
@@ -161,6 +169,6 @@ def bridge_chains(fd: pl.DataFrame, bridges: set[str], cores: dict[str, set[str]
     out = pl.concat(parts)
     nodes = node_set if node_set is not None else set(fd["category"].to_list())
     out = out.with_columns(pl.col("a").is_in(list(nodes)).alias("a_in_graph"))
-    return (out.filter(pl.col("n_patients") >= min_patients)
+    return (out.filter(pl.col("n_patients") >= min_patients)   # listing floor on ordered patients
             .select("target", "a", "a_in_graph", "bridge", "core_code", "n_patients", "n_patients_entry")
             .sort("n_patients", "target", "a", descending=[True, False, False]))

@@ -44,14 +44,14 @@ def main_figure(preds: pl.DataFrame, target: str, runs: list[str], out: Path, bi
     drawn = []
     for run_id in runs:
         sub = preds.filter((pl.col("run_id") == run_id) & (pl.col("target") == target) & (pl.col("split") == "test"))
-        if sub.height == 0:
+        if sub.height == 0:   # a run without test predictions for this target is skipped, not drawn
             continue
-        s0 = sub.filter(pl.col("seed") == sub["seed"].min())
+        s0 = sub.filter(pl.col("seed") == sub["seed"].min())   # first seed: the seed step 08 bootstraps
         y, p = s0["y"].to_numpy().astype(int), s0["p"].to_numpy()
         colour, dash = STYLE.get(run_id, ("black", "-"))
         label = LABELS.get(run_id, run_id)
-        lw = 2.0 if run_id.startswith("G-") else 1.6
-        if run_id == "B-prevalence":
+        lw = 2.0 if run_id.startswith("G-") else 1.6   # the G- GNN runs are drawn heavier than the rest
+        if run_id == "B-prevalence":   # constant score: ROC diagonal, PR at the test prevalence, no reliability line
             axes[0].plot([0, 1], [0, 1], color=colour, ls=dash, lw=1.2, label=label)
             axes[1].axhline(y.mean(), color=colour, ls=dash, lw=1.2, label=label)
         else:
@@ -74,6 +74,7 @@ def main_figure(preds: pl.DataFrame, target: str, runs: list[str], out: Path, bi
             if body:
                 top = max(top, max(body))
     axes[1].set_ylim(0, min(1.0, top * 1.15))
+    # The reliability panel zooms to the binned values: both axes share one limit just above the largest of them.
     lim = 0.05
     for line in axes[2].get_lines():
         xs, ys = line.get_xdata(), line.get_ydata()

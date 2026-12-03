@@ -33,6 +33,7 @@ def connect(cfg: dict | None = None) -> duckdb.DuckDBPyConnection:
     for t in TABLES:
         csv = data / f"{t}.csv"
         if csv.exists():
+            # sample_size=-1 infers each column's type from the whole file rather than from a leading sample
             con.execute(f"create or replace view {t} as select * from read_csv_auto('{csv}', header=true, sample_size=-1)")
             found += 1
     if not found:

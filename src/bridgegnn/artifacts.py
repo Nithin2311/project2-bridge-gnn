@@ -34,6 +34,7 @@ def _check_safe(path: Path) -> None:
         raise ValueError(f"refusing to collect a patient-level file type: {path}")
 
 
+# the subdirectories collect() owns and empties; the top level (files step 02 writes directly) is never emptied
 COLLECTED_SUBDIRS = sorted({sub for _, sub in PATTERNS if sub})
 
 
@@ -55,7 +56,7 @@ def collect(out: Path, dest: Path) -> list[Path]:
                 continue
             _check_safe(src)
             target = dest / sub / src.name
-            if target in seen:
+            if target in seen:   # two sources with one file name would silently overwrite each other
                 raise ValueError(f"two sources for one artifact {target.name}: {seen[target]} and {src}")
             seen[target] = src
             target.parent.mkdir(parents=True, exist_ok=True)

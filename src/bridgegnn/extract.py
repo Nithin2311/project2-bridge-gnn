@@ -9,6 +9,7 @@ import polars as pl
 
 
 def _ids(con, person_ids: list[int]) -> None:
+    """Load the requested person ids into the temp table _pids, which every query below joins on."""
     con.register("_pids_df", pl.DataFrame({"person_id": pl.Series(person_ids, dtype=pl.Int64)}).to_arrow())
     con.execute("create or replace temp table _pids as select person_id from _pids_df")
 

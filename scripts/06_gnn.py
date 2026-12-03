@@ -27,6 +27,8 @@ ALL_FEATURES = ["CODE", "DEMO", "UTIL", "TEMP", "STRUCT", "BRIDGE"]
 
 
 def parse_args(argv=None):
+    """Command line of one GNN run. Defaults come from config/p2.yaml (gnn block, windows, seeds); every flag is one
+    experimental factor from the design, so the grid driver (step 07) can express an experiment as a set of overrides."""
     cfg = config.load()
     g = cfg["gnn"]
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -60,6 +62,8 @@ def parse_args(argv=None):
 
 
 def load_layer(args, cfg) -> tuple[nx.Graph | nx.DiGraph, bool]:
+    """Edge layer for the run and whether it is directed: Layer U (Project 1 main graph), its backbone or BH variants,
+    Layer D (directed precedence), an explicit graphml file, or one of the null graphs (rewired, shuffled, or edgeless)."""
     p1 = config.p1_outputs(cfg)
     out = config.outputs_dir(cfg)
     if args.layer_file:
@@ -103,6 +107,7 @@ def resolve_node_features(args, cfg, dry_run: bool = False) -> tuple[Path, pl.Da
 
 
 def family_for(run_id: str) -> str:
+    """Experiment family recorded in the results row (looked up in config/experiments.yaml; "gnn" when the id is not listed)."""
     p = config.REPO_ROOT / "config" / "experiments.yaml"
     if p.exists():
         for e in yaml.safe_load(p.read_text()).get("experiments", []):
@@ -114,6 +119,7 @@ def family_for(run_id: str) -> str:
 def main(argv=None):
     t0 = time.time()
     args, cfg = parse_args(argv)
+    # 1. Resolve and validate the configuration: feature groups, layer/null-graph combinations, architecture limits.
     if args.quick:
         cfg["gnn"] = {**cfg["gnn"], **cfg["gnn"]["quick"]}
     features = [f for f in args.features.split(",") if f]
@@ -128,6 +134,8 @@ def main(argv=None):
         sys.exit("--arch hetero does not support --expand 1: context codes would become patient neighbours")
     if args.arch == "hetero" and args.anchor != "none":
         sys.exit("--arch hetero does not support --anchor core: the bipartite model has no anchor block")
+    # GCN needs an undirected adjacency, so a directed layer is symmetrised for it only; SAGE and GAT pass messages along
+    # the directed edges and ignore edge weights.
     directed = args.layer == "D"
     if args.layer_file:
         directed = nx.read_graphml(args.layer_file).is_directed()
@@ -135,6 +143,7 @@ def main(argv=None):
     weights_used = bool(args.weighted) and args.arch == "gcn"
     if args.weighted and args.arch != "gcn":
         print(f"note: --weighted 1 has no effect for {args.arch} (SAGEConv/GATConv ignore edge weights); weights_used=false", file=sys.stderr)
+    # 2. Node inputs: the 496 x 59 static node matrix (step 02), the codes to drop for A1b, and the anchors for B7.
     out = config.outputs_dir(cfg)
     p1 = config.p1_outputs(cfg)
     nf_dir, node_index, X, groups = resolve_node_features(args, cfg, dry_run=args.dry_run)
@@ -148,6 +157,8 @@ def main(argv=None):
         anchors = tuple(proximity.core_members(pl.read_csv(p1 / "target_definitions.csv"), args.target))
         if not anchors:
             sys.exit(f"no core members for {args.target}")
+    # 3. Model shape: input width = selected static columns + temporal columns + node flags; covariates (DEMO, UTIL)
+    #    enter the readout head, not the graph. The hyperparameter grid is the learning-rate x weight-decay product.
     opts = data.Options(layer=args.layer, features=features, lookback=args.lookback, expand=bool(args.expand),
                         weighted=bool(args.weighted), drop_codes=drop, directed=directed, symmetrise=symmetrise, anchors=anchors)
     fc = data.feature_columns(groups, features, anchors=bool(anchors))
@@ -162,6 +173,7 @@ def main(argv=None):
     layer_label = f"file:{Path(args.layer_file).stem}" if args.layer_file else args.layer
     flags.update({"features": ",".join(features), "symmetrise": symmetrise, "weights_used": weights_used, "layer": layer_label,
                   "node_features_dir": str(nf_dir), "drop_codes_n": len(drop), "quick": bool(args.quick), "n_anchors": len(anchors)})
+    # Everything that defines the run is recorded in the log and in params_json, so a result row can be traced to its settings.
     resolved = {"flags": flags, "model_kwargs": model_kwargs, "grid": grid, "cov_names": cov_names, "seeds": args.seeds,
                 "family": family_for(args.run_id), "gnn_cfg": {k: v for k, v in cfg["gnn"].items() if k != "quick"}}
     if args.dry_run:
@@ -170,6 +182,8 @@ def main(argv=None):
 
     from bridgegnn.gnn import train  # torch import deferred so --dry-run and --help stay instant
 
+    # 4. Build one graph per (patient, index date) row: the induced subgraph of the row's masked codes on the chosen
+    #    layer, with the row windows applied for the B5 / backtest variants; then split into development and test rows.
     rows_all = contract.read(out / "rows.parquet", "rows")
     rc = contract.read(out / "row_codes.parquet", "row_codes")
     rows_t = data.filter_rows(rows_all.filter(pl.col("target") == args.target), args.index_from, args.index_to, args.test_index_from)
@@ -185,6 +199,9 @@ def main(argv=None):
           f"node features {nf_dir.name} ({X.shape[1]} cols), in_dim {in_dim}, cov {len(cov_names)}, grid {len(grid)}  ({time.time()-t0:.0f}s)",
           file=sys.stderr, flush=True)
 
+    # 5. Train: select hyperparameters and the epoch count once on the selection seed by five-fold GroupKFold inside the
+    #    development rows, then refit on all development rows and score the test rows once per seed (train.run). The C1
+    #    learning-curve runs subsample the development patients per seed from the driver's lists.
     def run_seeds(dev, seeds):
         return train.run(args.run_id, args.target, dev, test, grid, seeds, cfg, model_kwargs, flags, out, cov_names, family=resolved["family"])
 
@@ -196,6 +213,8 @@ def main(argv=None):
             results += run_seeds(dev, [s])
     else:
         results = run_seeds(dev_all, args.seeds)
+    # 6. Report: one summary line per seed on stdout and the full result rows in the step log (predictions and the
+    #    results table are written by train.run).
     for r in results:
         line = {k: r[k] for k in ["run_id", "target", "seed", "dev_oof_auprc", "test_auroc", "test_auprc", "test_brier", "n_test_pos"]}
         print(json.dumps(line, default=float), flush=True)

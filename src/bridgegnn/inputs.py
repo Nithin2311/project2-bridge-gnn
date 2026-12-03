@@ -27,6 +27,7 @@ def task_labels(labels: pl.DataFrame, cfg: dict) -> pl.DataFrame:
 
 
 def class_balance(labels: pl.DataFrame) -> pl.DataFrame:
+    """Rows, patients, positives and positive rate per target and split, plus an "all" split per target (steps 00 and 01)."""
     agg = [pl.len().alias("rows"), pl.col("person_id").n_unique().alias("patients"), pl.col("positive").sum().alias("positives")]
     per = labels.group_by("target", "split").agg(*agg)
     tot = labels.group_by("target").agg(*agg).with_columns(pl.lit("all").alias("split")).select(per.columns)

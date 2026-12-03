@@ -11,6 +11,7 @@ def cohort_table(rows: pl.DataFrame, dev_splits: tuple[str, ...] = ("train", "va
     unknown = set(rows["split"].unique().to_list()) - set(dev_splits) - {"test"}
     if unknown:
         raise ValueError(f"unexpected split values {sorted(unknown)}")
+    # development = train + val; after the check above every other row is a test row
     r = rows.with_columns(pl.when(pl.col("split").is_in(list(dev_splits))).then(pl.lit("dev")).otherwise(pl.lit("test")).alias("part"))
     parts = r.group_by("target", "part").agg(pl.len().alias("n_rows"), pl.col("person_id").n_unique().alias("n_patients"),
                                             pl.col("positive").sum().alias("n_pos"))
@@ -19,6 +20,7 @@ def cohort_table(rows: pl.DataFrame, dev_splits: tuple[str, ...] = ("train", "va
         (pl.col("sex") == "female").mean().alias("test_female_share"), (pl.col("age_at_index") >= 65).mean().alias("test_age65_share"),
         pl.col("age_at_index").median().alias("test_age_median"))
     out = wide.join(test, on="target", how="left").sort("target")
+    # a part absent from the input (small synthetic fixtures) still gets its columns, as zeros
     for c in ["n_rows_dev", "n_patients_dev", "n_pos_dev", "n_rows_test", "n_patients_test", "n_pos_test"]:
         if c not in out.columns:
             out = out.with_columns(pl.lit(0).alias(c))
@@ -34,7 +36,7 @@ def triggering_codes(pos_rows: pl.DataFrame, first_dates: pl.DataFrame, core: di
             continue
         j = sub.join(first_dates.filter(pl.col("category").is_in(members)), on="person_id", how="inner")
         j = j.with_columns((pl.col("first_date") - pl.col("index_date")).dt.total_days().alias("days"))
-        j = j.filter((pl.col("days") > 0) & (pl.col("days") <= horizon_days))
+        j = j.filter((pl.col("days") > 0) & (pl.col("days") <= horizon_days))   # only first records inside the horizon trigger
         # same-day ties share the credit 1/k, so the attribution does not depend on row order
         ranked = j.with_columns(pl.col("days").min().over("person_id", "index_date").alias("first_day")).filter(pl.col("days") == pl.col("first_day"))
         ranked = ranked.with_columns((1.0 / pl.len().over("person_id", "index_date")).alias("credit"))
@@ -52,6 +54,7 @@ def subgraph_sizes(rows: pl.DataFrame, row_codes: pl.DataFrame, targets: list[st
     for t in targets:
         keep = row_codes.filter(pl.col(window_col) & pl.col("in_main_graph") & ~pl.col(f"masked_{t}"))
         n = keep.group_by("person_id", "index_date").len().rename({"len": "n_nodes"})
+        # a row with no kept code has zero nodes (the GNN gives it a single virtual node)
         r = rows.filter(pl.col("target") == t).select("person_id", "index_date").join(n, on=["person_id", "index_date"], how="left").fill_null(0)
         s = r["n_nodes"]
         out.append({"target": t, "n_rows": r.height, "median_nodes": float(s.median()), "q1_nodes": float(s.quantile(0.25)),
@@ -72,6 +75,7 @@ def bridge_carriers(rows: pl.DataFrame, row_codes: pl.DataFrame, bridges_by_targ
     out = []
     for t, codes in bridges_by_target.items():
         r = rows.filter(pl.col("target") == t).select("person_id", "index_date", "positive")
+        # a bridge code masked for this target (core or chapter block) never enters its inputs, so it is not counted
         carried = row_codes.filter(pl.col(window_col) & pl.col("category").is_in(codes) & ~pl.col(f"masked_{t}")).select("person_id", "index_date", "category").unique()
         j = r.join(carried, on=["person_id", "index_date"], how="inner")
         counts = j.group_by("category").agg(pl.len().alias("n_rows"), pl.col("positive").sum().alias("n_pos_rows"))

@@ -49,6 +49,7 @@ def core_mass(P: np.ndarray, seeds: list[int], core: list[int]) -> float:
 
 
 def adjacent_share(g: nx.Graph, seeds: list[str], core: set[str]) -> float:
+    """Share of the seed codes with at least one Layer U neighbour in the core; 0.0 without seeds."""
     if not seeds:
         return 0.0
     hit = sum(1 for s in seeds if s in g and any(n in core for n in g.neighbors(s)))
@@ -56,11 +57,12 @@ def adjacent_share(g: nx.Graph, seeds: list[str], core: set[str]) -> float:
 
 
 def min_distance(g: nx.Graph, seeds: list[str], core: set[str], cap: int) -> int:
+    """Minimum unweighted hop distance from any seed to any core member on Layer U, capped at `cap` (no seed, or no path)."""
     best = cap
     for s in seeds:
         if s not in g:
             continue
-        lengths = nx.single_source_shortest_path_length(g, s, cutoff=best)
+        lengths = nx.single_source_shortest_path_length(g, s, cutoff=best)   # the search radius shrinks to the best so far
         for c in core:
             d = lengths.get(c)
             if d is not None and d < best:
@@ -75,19 +77,21 @@ def row_features(rows_t: pl.DataFrame, row_codes: pl.DataFrame, target: str, g_u
     pc = cfg["proximity"]
     damping, cap = float(pc["damping"]), int(pc["dist_cap"])
     window = WINDOW_COL[int(pc["lookback"])]
-    order = sorted(set(g_u.nodes) | set(g_d.nodes))
+    order = sorted(set(g_u.nodes) | set(g_d.nodes))   # one node order shared by both PageRank matrices
     idx = {n: i for i, n in enumerate(order)}
     core_set = set(core)
     core_idx = [idx[c] for c in core if c in idx]
+    # one single-seed PageRank vector per node and layer, computed once and reused for every row
     P_u = ppr_matrix(g_u, order, damping)
     P_d = ppr_matrix(g_d, order, damping)
+    # seed codes: unmasked main-graph codes in the configured window, the same codes the tabular features see
     cond = pl.col("in_main_graph") & ~pl.col(f"masked_{target}")
     if window:
         cond = cond & pl.col(window)
     seeds_by_row = {k: grp["category"].to_list() for k, grp in
                     row_codes.filter(cond).select(*KEYS, "category").group_by(KEYS)}
     out = {"person_id": [], "index_date": [], "target": [], **{c: [] for c in PROX_COLS}}
-    for r in rows_t.select(*KEYS).iter_rows(named=True):
+    for r in rows_t.select(*KEYS).iter_rows(named=True):   # a row without seed codes gets zero mass, zero share and the cap
         seeds = sorted(c for c in seeds_by_row.get((r["person_id"], r["index_date"]), []) if c in idx)
         si = [idx[c] for c in seeds]
         out["person_id"].append(r["person_id"]); out["index_date"].append(r["index_date"]); out["target"].append(target)

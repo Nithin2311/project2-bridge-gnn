@@ -40,6 +40,7 @@ def _deterministic_mask(df: pl.DataFrame) -> np.ndarray:
 
 
 def _drop_runs(df: pl.DataFrame, prefixes: list[str]) -> pl.DataFrame:
+    """`df` without the rows whose run_id starts with one of `prefixes` (tables without run_id pass unchanged)."""
     if not prefixes or "run_id" not in df.columns:
         return df
     keep = pl.lit(True)
@@ -49,6 +50,8 @@ def _drop_runs(df: pl.DataFrame, prefixes: list[str]) -> pl.DataFrame:
 
 
 def _compare_csv(rel: str, old_f: Path, new_f: Path, tol: float, exclude_runs: list[str] | None = None) -> list[dict]:
+    """Status rows for one CSV present in both trees; rows align on the text and seed columns when those identify rows,
+    otherwise by position."""
     a, b = pl.read_csv(old_f, infer_schema_length=None), pl.read_csv(new_f, infer_schema_length=None)
     a, b = _drop_runs(a, exclude_runs or []), _drop_runs(b, exclude_runs or [])
     rows = []
@@ -59,7 +62,7 @@ def _compare_csv(rel: str, old_f: Path, new_f: Path, tol: float, exclude_runs: l
         if c not in a.columns:
             rows.append(_row(rel, c, "missing_column", n_old=a.height, n_new=b.height, note="absent in old"))
     common = [c for c in a.columns if c in b.columns]
-    keys = [c for c in common if not _is_numeric(a[c].dtype) and c != "params_json"]
+    keys = [c for c in common if not _is_numeric(a[c].dtype) and c != "params_json"]   # params_json is compared, not keyed
     # seed and other integer identifiers are keys too when present
     for c in ("seed", "n_seeds", "ci_seed"):
         if c in common and c not in keys:
@@ -71,7 +74,7 @@ def _compare_csv(rel: str, old_f: Path, new_f: Path, tol: float, exclude_runs: l
         keys = []   # keys do not identify rows; fall back to positional comparison
     if keys:
         joined = a2.join(b2, on=keys, how="inner", suffix="_new")
-        if joined.height != a.height or joined.height != b.height:
+        if joined.height != a.height or joined.height != b.height:   # rows in only one tree: one finding for the whole file
             rows.append(_row(rel, "*", "exceeds", n_old=a.height, n_new=b.height,
                              note=f"rows differ: {a.height} old, {b.height} new, {joined.height} matched on {keys}"))
     else:
@@ -80,7 +83,7 @@ def _compare_csv(rel: str, old_f: Path, new_f: Path, tol: float, exclude_runs: l
             return rows
         joined = pl.concat([a2, b2.rename({c: f"{c}_new" for c in common})], how="horizontal")
     det = _deterministic_mask(joined)
-    tolerant_file = rel in TORCH_FILES
+    tolerant_file = rel in TORCH_FILES   # only tables fed by torch runs may differ, and only within tol
     for c in common:
         if c in keys:
             continue
@@ -94,7 +97,7 @@ def _compare_csv(rel: str, old_f: Path, new_f: Path, tol: float, exclude_runs: l
             diff = float(d.max()) if d.size else 0.0
             if diff == 0.0:
                 status = "exact"
-            elif tolerant_file and diff <= tol and not (d[det] > 0).any():
+            elif tolerant_file and diff <= tol and not (d[det] > 0).any():   # a deterministic row must still match exactly
                 status = "within_tol"
             else:
                 status = "exceeds"
@@ -120,6 +123,7 @@ IGNORED_PARAM_KEYS = {"node_features_dir", "layer_file", "subsample_file", "run_
 
 
 def _canon_json(s: str) -> str:
+    """params_json without the ignored keys and null values, with keys sorted, so equal configurations compare equal."""
     try:
         d = json.loads(s)
     except (ValueError, TypeError):
@@ -131,6 +135,7 @@ def _canon_json(s: str) -> str:
 
 
 def _compare_npy(rel: str, old_f: Path, new_f: Path) -> dict:
+    """Status row for one .npy matrix (node_x.npy); no tolerance, so any difference exceeds."""
     a, b = np.load(old_f), np.load(new_f)
     if a.shape != b.shape:
         return _row(rel, "matrix", "exceeds", None, a.shape[0], b.shape[0], f"shape {a.shape} vs {b.shape}")
@@ -139,7 +144,8 @@ def _compare_npy(rel: str, old_f: Path, new_f: Path) -> dict:
 
 
 def compare_dirs(old: Path, new: Path, tol: float = 0.02, exclude_runs: list[str] | None = None) -> pl.DataFrame:
-    """`exclude_runs`: run_id prefixes dropped from both trees before comparing (e.g. runs whose inputs changed by design)."""
+    """`exclude_runs`: run_id prefixes dropped from both trees before comparing (e.g. runs whose inputs changed by design).
+    Returns one status row per (file, column) over every CSV under CSV_DIRS in either tree, plus the node matrix."""
     old, new = Path(old), Path(new)
     rows: list[dict] = []
     rels = set()
@@ -165,6 +171,7 @@ def compare_dirs(old: Path, new: Path, tol: float = 0.02, exclude_runs: list[str
 
 
 def summary(df: pl.DataFrame) -> dict:
+    """Number of comparisons per status, with every status present (zero when absent)."""
     counts = {s: 0 for s in STATUSES}
     for s, n in df.group_by("status").len().iter_rows():
         counts[s] = int(n)
@@ -172,6 +179,7 @@ def summary(df: pl.DataFrame) -> dict:
 
 
 def to_markdown(df: pl.DataFrame, only_nonexact: bool = True) -> str:
+    """Markdown report for compare_runs.py --md: the status counts, then a table of the non-exact comparisons (or all)."""
     s = summary(df)
     head = "Summary: " + ", ".join(f"{k} {v}" for k, v in s.items()) + f" (of {df.height} comparisons)\n\n"
     sub = df.filter(pl.col("status") != "exact") if only_nonexact else df

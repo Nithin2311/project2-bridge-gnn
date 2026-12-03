@@ -21,8 +21,8 @@ def first_dates(pc: pl.DataFrame, split: pl.DataFrame, dev_splits: list[str], dr
     dev_ids = split.filter(pl.col("split").is_in(dev_splits))["person_id"].to_list()
     fd = pc.select("person_id", "category", "first_date").filter(pl.col("person_id").is_in(dev_ids))
     test_ids = set(split.filter(pl.col("split") == "test")["person_id"].to_list())
-    assert not (set(fd["person_id"].to_list()) & test_ids), "test patients in first_dates"
-    if drop_day_one:
+    assert not (set(fd["person_id"].to_list()) & test_ids), "test patients in first_dates"   # leakage guard
+    if drop_day_one:   # left truncation: codes on a patient's first era day are carried over, not new onsets
         d0 = fd.group_by("person_id").agg(pl.col("first_date").min().alias("_d0"))
         fd = fd.join(d0, on="person_id").filter(pl.col("first_date") > pl.col("_d0")).drop("_d0")
     return fd.sort("person_id", "category")
@@ -34,7 +34,7 @@ def precedence_counts(fd: pl.DataFrame, pairs: list[tuple[str, str]], gap_days: 
     pair_df = pl.DataFrame({"a": [p[0] for p in pairs], "b": [p[1] for p in pairs]})
     fa = fd.rename({"category": "a", "first_date": "da"})
     fb = fd.rename({"category": "b", "first_date": "db"})
-    both = pair_df.join(fa, on="a", how="inner").join(fb, on=["b", "person_id"], how="inner")
+    both = pair_df.join(fa, on="a", how="inner").join(fb, on=["b", "person_id"], how="inner")   # patients carrying both codes
     diff = (pl.col("db") - pl.col("da")).dt.total_days()
     agg = both.group_by("a", "b").agg(
         (diff >= gap_days).sum().cast(pl.Int32).alias("n_ab"),
@@ -45,28 +45,28 @@ def precedence_counts(fd: pl.DataFrame, pairs: list[tuple[str, str]], gap_days: 
         (diff < 0).sum().cast(pl.Int32).alias("n_ba"),
         (diff == 0).sum().cast(pl.Int32).alias("n_tie"),
     )
-    out = pair_df.join(agg, on=["a", "b"], how="left").fill_null(0)
+    out = pair_df.join(agg, on=["a", "b"], how="left").fill_null(0)   # a pair no patient carries keeps zero counts
     return out.with_columns(pl.col("n_ab").cast(pl.Int32), pl.col("n_ba").cast(pl.Int32), pl.col("n_tie").cast(pl.Int32))
 
 
 def directed_edges(counts: pl.DataFrame, min_total: int, alpha: float) -> pl.DataFrame:
     """Binomial test per pair with enough support, BH over tested pairs, majority direction as src -> dst."""
-    tested = counts.filter((pl.col("n_ab") + pl.col("n_ba")) >= min_total)
+    tested = counts.filter((pl.col("n_ab") + pl.col("n_ba")) >= min_total)   # support floor; ties do not count towards it
     empty = pl.DataFrame({c: pl.Series([], dtype=t) for c, t in SCHEMAS["edges_directed"].items() if c != "phi"})
     if tested.height == 0:
         return empty
     p = np.array([binomtest(int(k), int(k + m), 0.5, alternative="two-sided").pvalue
                   for k, m in zip(tested["n_ab"], tested["n_ba"])])
-    q = multipletests(p, method="fdr_bh")[1]
+    q = multipletests(p, method="fdr_bh")[1]   # BH-FDR over the tested pairs only
     tested = tested.with_columns(pl.Series("p_binom", p), pl.Series("q_bh", q))
-    fwd = pl.col("n_ab") >= pl.col("n_ba")
+    fwd = pl.col("n_ab") >= pl.col("n_ba")   # orient each pair by its majority; an exact tie keeps the (a, b) order
     out = tested.with_columns(
         pl.when(fwd).then(pl.col("a")).otherwise(pl.col("b")).alias("src"),
         pl.when(fwd).then(pl.col("b")).otherwise(pl.col("a")).alias("dst"),
         pl.when(fwd).then(pl.col("n_ab")).otherwise(pl.col("n_ba")).alias("n_fwd"),
         pl.when(fwd).then(pl.col("n_ba")).otherwise(pl.col("n_ab")).alias("n_rev"),
     ).with_columns((pl.col("n_fwd") / (pl.col("n_fwd") + pl.col("n_rev"))).alias("share"))
-    out = (out.filter(pl.col("q_bh") < alpha)
+    out = (out.filter(pl.col("q_bh") < alpha)   # only pairs with a significant direction become Layer D edges
            .with_columns(pl.col("n_fwd").cast(pl.Int32), pl.col("n_rev").cast(pl.Int32), pl.col("n_tie").cast(pl.Int32),
                          pl.col("share").cast(pl.Float64))
            .select("src", "dst", "n_fwd", "n_rev", "n_tie", "share", "p_binom", "q_bh"))
@@ -74,11 +74,14 @@ def directed_edges(counts: pl.DataFrame, min_total: int, alpha: float) -> pl.Dat
 
 
 def attach_phi(dedges: pl.DataFrame, g_u: nx.Graph) -> pl.DataFrame:
+    """Add the undirected Project 1 phi of each directed edge's pair from Layer U (NaN when the pair is not a Layer U edge)."""
     phi = [float(g_u[u][v]["weight"]) if g_u.has_edge(u, v) else float("nan") for u, v in zip(dedges["src"], dedges["dst"])]
     return dedges.with_columns(pl.Series("phi", phi, dtype=pl.Float64))
 
 
 def to_digraph(dedges: pl.DataFrame, g_u: nx.Graph) -> nx.DiGraph:
+    """Layer D as a DiGraph on every Layer U node (isolates included): weight = share, distance = 1/phi, plus the counts
+    and q-value as edge attributes (written to graph_directed.graphml)."""
     dg = nx.DiGraph()
     dg.add_nodes_from(g_u.nodes(data=True))
     for r in dedges.iter_rows(named=True):
@@ -97,6 +100,7 @@ def summary(dedges: pl.DataFrame, g_u: nx.Graph, n_tested: int) -> dict:
 
 
 def edges_into_cores(dedges: pl.DataFrame, cores: dict[str, set[str]], top_k: int) -> pl.DataFrame:
+    """Per target, the top_k directed edges by n_fwd that enter its core from a code outside it (directed_into_cores.csv)."""
     parts = []
     for t, members in cores.items():
         sub = dedges.filter(pl.col("dst").is_in(list(members)) & ~pl.col("src").is_in(list(members)))
@@ -106,6 +110,7 @@ def edges_into_cores(dedges: pl.DataFrame, cores: dict[str, set[str]], top_k: in
 
 
 def edges_through_bridges(dedges: pl.DataFrame, bridge_codes: set[str]) -> pl.DataFrame:
+    """Every directed edge into or out of a bridge code, labelled by role, for directed_through_bridges.csv."""
     b = list(bridge_codes)
     into = dedges.filter(pl.col("dst").is_in(b)).with_columns(pl.lit("into_bridge").alias("role"), pl.col("dst").alias("bridge"))
     out = dedges.filter(pl.col("src").is_in(b)).with_columns(pl.lit("out_of_bridge").alias("role"), pl.col("src").alias("bridge"))

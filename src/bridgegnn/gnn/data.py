@@ -58,6 +58,8 @@ class Example:
 
 
 def covariate_names(features: list[str]) -> list[str]:
+    """Names of the row covariates for the readout head, in the order build_examples fills them: DEMO (age, sex), then
+    UTIL (five utilisation measures); empty when neither group is selected."""
     names: list[str] = []
     if "DEMO" in features:
         names += DEMO_NAMES
@@ -71,6 +73,7 @@ def static_columns(groups: dict[str, list[str]], features: list[str]) -> list[in
     cols = groups["node_columns"]
     pos = {c: i for i, c in enumerate(cols)}
     wanted = []
+    # Only STRUCT and BRIDGE own static node columns; CODE, TEMP, DEMO and UTIL enter the model elsewhere.
     for f in features:
         for gname in STATIC_FOR.get(f, []):
             for c in groups.get(gname, []):
@@ -79,13 +82,17 @@ def static_columns(groups: dict[str, list[str]], features: list[str]) -> list[in
 
 
 def feature_columns(groups: dict, features: list[str], anchors: bool = False) -> dict:
+    """Column layout of the node input x for the selected feature groups: static column indices, whether TEMP is on, the
+    flag names and the widths step 06 sums into in_dim; `groups` is the column-group map nodefeat returns with X."""
     static = static_columns(groups, features)
+    # is_anchor is appended last, so its column is in_dim - 1 (the model's anchor_col in step 06).
     flags = ["is_virtual", "is_context"] + ([ANCHOR_FLAG] if anchors else [])
     return {"static_cols": static, "temp": "TEMP" in features, "flags": flags,
             "n_static": len(static), "n_temp": N_TEMP if "TEMP" in features else 0}
 
 
 def _window_filter(lookback: int) -> pl.Expr:
+    """Polars predicate on row_codes for the active lookback: the 365- or 1,095-day window flag, or every code when 0."""
     if lookback == 365:
         return pl.col("in_lb365")
     if lookback == 1095:
@@ -95,7 +102,9 @@ def _window_filter(lookback: int) -> pl.Expr:
 
 def build_examples(rows_t: pl.DataFrame, row_codes: pl.DataFrame, target: str, node_index: pl.DataFrame,
                    X: np.ndarray, groups: dict, g_layer: nx.Graph | nx.DiGraph, opts: Options, cfg: dict) -> list[Example]:
-    cat2idx = dict(zip(node_index["category"].to_list(), node_index["idx"].to_list()))
+    """One Example per row of `rows_t`: node matrix x, induced edges on `g_layer`, node ids for the embedding, covariates and label.
+    Every mask and window decision for the GNN inputs happens here; models.to_pyg only converts the arrays to tensors."""
+    cat2idx = dict(zip(node_index["category"].to_list(), node_index["idx"].to_list()))   # category -> row of X
     fc = feature_columns(groups, opts.features, anchors=bool(opts.anchors))
     n_flags = len(fc["flags"])
     Xs = X[:, fc["static_cols"]].astype(np.float32) if fc["static_cols"] else np.zeros((X.shape[0], 0), np.float32)
@@ -104,6 +113,8 @@ def build_examples(rows_t: pl.DataFrame, row_codes: pl.DataFrame, target: str, n
     cov_names = covariate_names(opts.features)
     drop = set(opts.drop_codes)
 
+    # Input masking: a row never sees the target's core codes or its chapter block (masked_<target>), nor codes outside
+    # the 496-node main graph. The lookback window is applied afterwards so the dropped-code counts stay window-independent.
     masked_set = set(row_codes.filter(pl.col(f"masked_{target}"))["category"].to_list())
     eligible = row_codes.filter(pl.col("in_main_graph") & ~pl.col(f"masked_{target}")).select(
         "person_id", "index_date", "category", "days_since_last", "days_since_first", "in_lb365", "in_lb1095", "n_rec_lb1095")
@@ -153,13 +164,13 @@ def build_examples(rows_t: pl.DataFrame, row_codes: pl.DataFrame, target: str, n
     for r in rows_t.iter_rows(named=True):
         key = (r["person_id"], r["index_date"])
         grp = per_row.get(key)
-        codes = sorted(grp["category"].to_list(), key=lambda c: cat2idx[c]) if grp is not None else []
+        codes = sorted(grp["category"].to_list(), key=lambda c: cat2idx[c]) if grp is not None else []   # patient's own codes, fixed order
         temp_by_code = {}
         if grp is not None and use_temp:
             for c, dl, df in zip(grp["category"], grp["days_since_last"], grp["days_since_first"]):
                 temp_by_code[c] = (np.log1p(dl), np.log1p(df), 1.0 if dl <= recent else 0.0)
         context: list[str] = []
-        if opts.expand and codes:
+        if opts.expand and codes:   # B6c: add the 1-hop layer neighbours as context nodes (flagged, no temporal features)
             cs = set(codes)
             ctx = set()
             for u in codes:
@@ -167,21 +178,21 @@ def build_examples(rows_t: pl.DataFrame, row_codes: pl.DataFrame, target: str, n
                     ctx |= nbrs(u)
             context = sorted((c for c in ctx if c not in cs and c in cat2idx and c not in excluded_from_context), key=lambda c: cat2idx[c])
         anchors: list[str] = []
-        if opts.anchors:
+        if opts.anchors:   # B7: append the target core's nodes after the patient nodes; they are masked, so never already present
             present = set(codes) | set(context)
             anchors = sorted((a for a in opts.anchors if a in cat2idx and a not in present), key=lambda c: cat2idx[c])
         patient = codes + context
-        nodes = patient + anchors
+        nodes = patient + anchors   # node order: codes, context, anchors; the flags below mark each block
         virtual = 1 if not patient else 0          # a row without patient nodes gets a virtual node in position 0
         n_rows = virtual + len(nodes)
         ids = np.array(([-1] if virtual else []) + [cat2idx[c] for c in nodes], dtype=np.int64)
-        static = np.zeros((n_rows, Xs.shape[1]), np.float32)
+        static = np.zeros((n_rows, Xs.shape[1]), np.float32)   # x = [static node columns | temporal | flags]
         if nodes:
             static[virtual:] = Xs[ids[virtual:]]
         parts = [static]
         if use_temp:
             tmp = np.zeros((n_rows, N_TEMP), np.float32)
-            for i, c in enumerate(codes):
+            for i, c in enumerate(codes):   # temporal columns exist for the patient's codes only; context and anchors stay zero
                 tmp[i] = temp_by_code[c]
             parts.append(tmp)
         flags = np.zeros((n_rows, n_flags), np.float32)
@@ -192,10 +203,11 @@ def build_examples(rows_t: pl.DataFrame, row_codes: pl.DataFrame, target: str, n
             flags[virtual + len(patient):, 2] = 1.0
         parts.append(flags)
         x = np.concatenate(parts, axis=1).astype(np.float32)
+        # edges: the chosen layer's subgraph induced on the node list (code-code, and code-anchor / anchor-anchor when anchors are on)
         ei, ew = edges_for(nodes) if nodes else (np.zeros((2, 0), dtype=np.int64), np.zeros(0, np.float32))
         if virtual and ei.size:
-            ei = ei + 1
-        cov_vals = []
+            ei = ei + 1   # edge positions shift by one because the virtual node occupies row 0
+        cov_vals = []   # row covariates for the readout head: age, sex (DEMO) and five utilisation measures (UTIL)
         if "DEMO" in opts.features:
             cov_vals += [float(r["age_at_index"]), 1.0 if r["sex"] == "female" else 0.0]
         if "UTIL" in opts.features:
@@ -209,6 +221,8 @@ def build_examples(rows_t: pl.DataFrame, row_codes: pl.DataFrame, target: str, n
 
 
 def fit_cov_scaler(examples: list[Example], names: list[str]) -> tuple[np.ndarray, np.ndarray]:
+    """Per-covariate mean and SD from `examples`, which train.py passes as a fold's training rows or all development rows
+    for the refit, so held-out rows never inform the scaling. Constant columns get SD 1; demo_female stays unscaled."""
     if not names:
         return np.zeros(0, np.float32), np.ones(0, np.float32)
     M = np.stack([e.cov for e in examples]).astype(np.float64)
@@ -221,6 +235,7 @@ def fit_cov_scaler(examples: list[Example], names: list[str]) -> tuple[np.ndarra
 
 
 def apply_cov_scaler(examples: list[Example], mean: np.ndarray, sd: np.ndarray, names: list[str]) -> list[Example]:
+    """Copies of `examples` with covariates standardised by the fit_cov_scaler mean and SD; the inputs stay unscaled."""
     if not names:
         return examples
     return [replace(e, cov=((e.cov - mean) / sd).astype(np.float32)) for e in examples]
